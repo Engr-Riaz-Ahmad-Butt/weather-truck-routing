@@ -33,3 +33,4 @@ backend/staticfiles/
 .DS_Store
 Thumbs.db
 *.swp
+frontend/dist/

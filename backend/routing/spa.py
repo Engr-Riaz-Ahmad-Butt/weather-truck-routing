@@ -9,8 +9,10 @@ rather than returning a bare 404.
 
 from __future__ import annotations
 
+from pathlib import PurePosixPath
+
 from django.conf import settings
-from django.http import FileResponse, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse
 from django.views import View
 
 
@@ -18,6 +20,13 @@ class SPAView(View):
     """Return `frontend/dist/index.html`, or build instructions if absent."""
 
     def get(self, request, *args, **kwargs) -> HttpResponse:
+        # A request for a file that does not exist must 404, not quietly return
+        # the HTML shell. Serving index.html in place of a missing .js asset
+        # produces a blank page and a "Unexpected token '<'" console error,
+        # which is a genuinely confusing way to discover a bad deploy.
+        if PurePosixPath(request.path).suffix:
+            raise Http404(f"No such file: {request.path}")
+
         index = settings.FRONTEND_DIST / "index.html"
         if index.exists():
             return FileResponse(index.open("rb"), content_type="text/html")

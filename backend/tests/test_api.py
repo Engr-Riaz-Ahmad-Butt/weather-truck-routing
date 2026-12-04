@@ -249,3 +249,14 @@ def test_every_error_uses_the_same_envelope(client, stub_providers, monkeypatch)
 def test_unknown_paths_serve_the_spa_shell_so_refreshes_work(client):
     response = client.get("/some/client/side/route")
     assert response.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/assets/index-abc123.js", "/assets/app.css", "/missing.png", "/bundle.js.map"],
+)
+def test_missing_static_files_404_instead_of_returning_html(client, path):
+    """Serving index.html for a missing .js asset yields a blank page and an
+    "Unexpected token '<'" console error -- a confusing way to find a bad
+    deploy. The catch-all must only answer extensionless paths."""
+    assert client.get(path).status_code == 404

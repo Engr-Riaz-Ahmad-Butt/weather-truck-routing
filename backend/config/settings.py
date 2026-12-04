@@ -100,7 +100,12 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 # collectstatic creates it; in development and tests nothing does, so make it
 # here to keep the logs readable.
 STATIC_ROOT.mkdir(parents=True, exist_ok=True)
-STATICFILES_DIRS = [FRONTEND_DIST / "assets"] if (FRONTEND_DIST / "assets").exists() else []
+# WhiteNoise serves the built React bundle straight from frontend/dist at the
+# site root, so index.html's own /assets/... references resolve without a
+# separate static host, a CDN, or rewriting the bundle's paths. This is what
+# makes the single-service deployment work: one process, one origin, no CORS.
+if FRONTEND_DIST.exists():
+    WHITENOISE_ROOT = FRONTEND_DIST
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {
@@ -110,6 +115,9 @@ STORAGES = {
     },
 }
 WHITENOISE_INDEX_FILE = False
+# Without this, WhiteNoise indexes the bundle once at startup and a rebuilt
+# asset (new content hash) is invisible until the server restarts.
+WHITENOISE_AUTOREFRESH = DEBUG
 
 # --- CORS ------------------------------------------------------------------
 # Only needed when the Vite dev server runs on a different origin. In the
