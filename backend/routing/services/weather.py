@@ -21,13 +21,14 @@ from __future__ import annotations
 import logging
 import math
 from bisect import bisect_left
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from django.conf import settings
 from django.core.cache import cache
 
-from routing.exceptions import WeatherError
+from routing.exceptions import UpstreamUnavailable, WeatherError
 from routing.services.geometry import Coord
 from routing.services.http_client import cache_key, request_json
 
@@ -231,7 +232,14 @@ def fetch_forecasts(coords: list[Coord], *, start: datetime, end: datetime) -> F
     batch_size = max(1, settings.WEATHER_BATCH_SIZE)
     for offset in range(0, len(unique), batch_size):
         batch = unique[offset : offset + batch_size]
-        forecasts.update(_fetch_batch(batch, days=days))
+        try:
+            forecasts.update(_fetch_batch(batch, days=days))
+        except UpstreamUnavailable as exc:
+            # Open-Meteo's free quota is per IP, and cloud hosts share egress
+            # IPs, so a busy neighbour can exhaust it for us. MET Norway is a
+            # keyless second source for the same hourly variables.
+            logger.warning("Open-Meteo unavailable (%s); falling back to MET Norway", exc.message)
+            forecasts.update(_fetch_batch_met(batch))
 
     if not forecasts:
         raise WeatherError("The weather service returned no usable forecast data.")
@@ -298,6 +306,95 @@ def _fetch_batch(batch: list[tuple[float, float]], *, days: int) -> dict:
 
     cache.set(key, serialisable, settings.WEATHER_CACHE_SECONDS)
     return forecasts
+
+
+#: The fallback fetches one point per request, so it uses a coarser grid
+#: (~17 miles) than Open-Meteo's batches; that is still finer than the
+#: weather models behind either service.
+MET_GRID_DEGREES = 0.25
+MET_WORKERS = 8
+#: Open-Meteo-equivalent snow depth per mm of water (7:1).
+SNOW_CM_PER_MM_WATER = 0.7
+
+
+def _fetch_batch_met(batch: list[tuple[float, float]]) -> dict:
+    """Forecasts for `batch` from MET Norway, keyed like `_fetch_batch`."""
+    grid = MET_GRID_DEGREES
+
+    def coarse(key: tuple[float, float]) -> tuple[float, float]:
+        return (round(round(key[0] / grid) * grid, 4), round(round(key[1] / grid) * grid, 4))
+
+    cells = sorted({coarse(k) for k in batch})
+    with ThreadPoolExecutor(max_workers=MET_WORKERS) as pool:
+        records = dict(zip(cells, pool.map(_met_record, cells)))
+    return {k: _forecast_from_cache(k, records[coarse(k)]) for k in batch}
+
+
+def _met_record(cell: tuple[float, float]) -> dict:
+    """One MET Norway forecast, resampled to the hourly record format."""
+    key = cache_key("weather-met", cell)
+    cached = cache.get(key)
+    if cached is not None:
+        return cached
+
+    payload = request_json(
+        "GET",
+        settings.MET_NORWAY_BASE_URL,
+        params={"lat": f"{cell[1]:.4f}", "lon": f"{cell[0]:.4f}"},
+        headers={"User-Agent": settings.MET_NORWAY_USER_AGENT},
+        service="weather service",
+    )
+    series = ((payload or {}).get("properties") or {}).get("timeseries") or []
+    record = met_to_record(series)
+    if not record["times"]:
+        raise WeatherError("The weather service returned an empty time series.")
+    cache.set(key, record, settings.WEATHER_CACHE_SECONDS)
+    return record
+
+
+def met_to_record(series: list[dict]) -> dict:
+    """Turn MET Norway's timeseries into the hourly record `_forecast_from_cache` reads.
+
+    MET steps hourly for about 2.5 days and 6-hourly after that; later hours
+    hold the last reported state, with 6-hour precipitation spread evenly.
+    MET has no rain/snow split, so precipitation is snow at or below 0 C and
+    rain above it. Gusts are not published for every region; where missing,
+    the mean wind is used rather than inventing a gust factor.
+    """
+    steps = []
+    for entry in series:
+        data = entry.get("data") or {}
+        now = (data.get("instant") or {}).get("details") or {}
+        if "next_1_hours" in data:
+            precip_mm, span = (data["next_1_hours"].get("details") or {}).get("precipitation_amount", 0.0), 1
+        elif "next_6_hours" in data:
+            precip_mm, span = (data["next_6_hours"].get("details") or {}).get("precipitation_amount", 0.0), 6
+        else:
+            precip_mm, span = 0.0, 1
+        steps.append((_parse_hour(entry["time"].replace("Z", "")), now, (precip_mm or 0.0) / span))
+
+    record = {k: [] for k in ("times", "wind_mph", "gust_mph", "rain_in", "snow_in", "temperature_f", "weather_code")}
+    if not steps:
+        return record
+    ms_to_mph = 2.236936
+    hour, end, index = steps[0][0], steps[-1][0], 0
+    while hour <= end:
+        while index + 1 < len(steps) and steps[index + 1][0] <= hour:
+            index += 1
+        _, now, precip_mm = steps[index]
+        temp_c = float(now.get("air_temperature") or 0.0)
+        wind = float(now.get("wind_speed") or 0.0) * ms_to_mph
+        gust = float(now.get("wind_speed_of_gust") or 0.0) * ms_to_mph
+        frozen = temp_c <= 0.0
+        record["times"].append(hour.strftime("%Y-%m-%dT%H:%M"))
+        record["wind_mph"].append(round(wind, 2))
+        record["gust_mph"].append(round(max(gust, wind), 2))
+        record["rain_in"].append(0.0 if frozen else round(precip_mm / 25.4, 4))
+        record["snow_in"].append(round(precip_mm * SNOW_CM_PER_MM_WATER / 2.54, 4) if frozen else 0.0)
+        record["temperature_f"].append(round(temp_c * 9 / 5 + 32, 1))
+        record["weather_code"].append(0)
+        hour += timedelta(hours=1)
+    return record
 
 
 def _align(series, length: int) -> list[float]:

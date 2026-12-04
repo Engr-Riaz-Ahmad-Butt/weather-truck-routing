@@ -177,6 +177,15 @@ OPEN_METEO_BASE_URL = os.environ.get(
 NOMINATIM_BASE_URL = os.environ.get(
     "NOMINATIM_BASE_URL", "https://nominatim.openstreetmap.org/search"
 )
+# Keyless weather fallback used when Open-Meteo's per-IP quota is exhausted.
+# MET Norway's terms require an identifying User-Agent with a contact URL.
+MET_NORWAY_BASE_URL = os.environ.get(
+    "MET_NORWAY_BASE_URL", "https://api.met.no/weatherapi/locationforecast/2.0/complete"
+)
+MET_NORWAY_USER_AGENT = os.environ.get(
+    "MET_NORWAY_USER_AGENT",
+    "WeatherTruckRouting/1.0 github.com/Engr-Riaz-Ahmad-Butt/weather-truck-routing",
+)
 # Keyless fallback used when Nominatim refuses the host's IP.
 PHOTON_BASE_URL = os.environ.get("PHOTON_BASE_URL", "https://photon.komoot.io/api/")
 # Nominatim's usage policy requires an identifying User-Agent. It deliberately
