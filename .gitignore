@@ -34,3 +34,6 @@ backend/staticfiles/
 Thumbs.db
 *.swp
 frontend/dist/
+
+# Personal recording aid, not part of the deliverable
+LOOM_SCRIPT.md
