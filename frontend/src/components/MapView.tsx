@@ -2,10 +2,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import maplibregl, { type LngLatBoundsLike, type Map as MapLibreMap } from "maplibre-gl";
 
 import { MAP_RISK_COLOR_EXPRESSION, riskStyle } from "../lib/risk";
-import { routeColor, truckPositionAt } from "../lib/routes";
-import { formatClock, formatMiles, formatRate, formatWind } from "../lib/format";
+import { arrivalIso, routeColor, truckPositionAt } from "../lib/routes";
+import {
+  formatClock,
+  formatDayClock,
+  formatDuration,
+  formatMiles,
+  formatRate,
+  formatWind,
+} from "../lib/format";
 import type { LayerState } from "./LayerToggles";
-import type { Checkpoint, TripPlan } from "../lib/types";
+import { RISK_ORDER_ASCENDING, riskStyle as riskStyleFor } from "../lib/risk";
+import type { Checkpoint, Route, TripPlan } from "../lib/types";
 
 interface Props {
   plan: TripPlan | null;
@@ -409,6 +417,14 @@ export default function MapView({
               <span class="popup__metric-label">Wind</span>
             </div>
             <div class="popup__metric">
+              <span class="popup__metric-value">${formatWind(checkpoint.weather.gust_mph)}</span>
+              <span class="popup__metric-label">Gusts</span>
+            </div>
+            <div class="popup__metric">
+              <span class="popup__metric-value">${Math.round(checkpoint.weather.temperature_f)}&deg;F</span>
+              <span class="popup__metric-label">Temp</span>
+            </div>
+            <div class="popup__metric">
               <span class="popup__metric-value">${formatRate(checkpoint.weather.rain_in_per_hr)}</span>
               <span class="popup__metric-label">Rain in/hr</span>
             </div>
@@ -448,10 +464,97 @@ export default function MapView({
       }
     };
 
+    /**
+     * Clicking a route line selects it and summarises it in place.
+     *
+     * The route cards carry the same numbers, but on a map the question is
+     * "what is this line I am looking at?" -- and on a phone the cards are
+     * behind a slide-over, so the map has to be able to answer for itself.
+     */
+    const showRoutePopup = (route: Route, at: maplibregl.LngLat) => {
+      if (!plan) return;
+      popup.current?.remove();
+      const colour = routeColor(route.index);
+      const worst = riskStyleFor(route.risk.worst_level);
+      const node = document.createElement("div");
+      node.className = "popup";
+
+      const bands = RISK_ORDER_ASCENDING.filter(
+        (slug) => (route.risk.miles_by_level[slug] ?? 0) > 0.05,
+      );
+
+      node.innerHTML = `
+        <div class="popup__head" style="border-left:3px solid ${colour}">
+          <div class="popup__title"></div>
+          <div class="popup__sub"></div>
+        </div>
+        <div class="popup__body">
+          <div class="popup__grid">
+            <div class="popup__metric">
+              <span class="popup__metric-value">${formatMiles(route.distance_miles)}</span>
+              <span class="popup__metric-label">Distance</span>
+            </div>
+            <div class="popup__metric">
+              <span class="popup__metric-value">${formatDuration(route.duration_seconds)}</span>
+              <span class="popup__metric-label">Drive time</span>
+            </div>
+            <div class="popup__metric">
+              <span class="popup__metric-value">${formatDayClock(arrivalIso(route, plan.departure))}</span>
+              <span class="popup__metric-label">Arrives</span>
+            </div>
+          </div>
+          <div class="risk-bar">
+            ${bands
+              .map(
+                (slug) =>
+                  `<div class="risk-bar__segment" style="width:${
+                    ((route.risk.miles_by_level[slug] ?? 0) / (route.risk.total_miles || 1)) * 100
+                  }%;background:${riskStyleFor(slug).color}"></div>`,
+              )
+              .join("")}
+          </div>
+          <div class="risk-bar__legend">
+            ${bands
+              .map(
+                (slug) =>
+                  `<span class="risk-bar__item"><span class="dot" style="background:${
+                    riskStyleFor(slug).color
+                  }"></span>${formatMiles(route.risk.miles_by_level[slug] ?? 0)}</span>`,
+              )
+              .join("")}
+          </div>
+          <div class="popup__reason"></div>
+        </div>`;
+
+      // Provider-supplied road names are set as text, never as markup.
+      node.querySelector(".popup__title")!.textContent =
+        `${route.name}${route.recommended ? " · Recommended" : ""}`;
+      node.querySelector(".popup__sub")!.textContent =
+        route.via_roads.length > 0 ? `via ${route.via_roads.join(" · ")}` : "Alternate corridor";
+      node.querySelector(".popup__reason")!.textContent = route.risk.is_drivable
+        ? `Worst checkpoint ${worst.label}. Average risk ${route.risk.average_risk.toFixed(2)} of 4.00.`
+        : `Not drivable at this departure time: ${formatMiles(
+            route.risk.miles_by_level.no_travel ?? 0,
+          )} of No Travel conditions.`;
+
+      popup.current = new maplibregl.Popup({
+        closeButton: true,
+        closeOnClick: true,
+        maxWidth: "none",
+        offset: 10,
+      })
+        .setLngLat(at)
+        .setDOMContent(node)
+        .addTo(instance);
+    };
+
     const onRouteClick = (event: maplibregl.MapLayerMouseEvent) => {
       const feature = event.features?.[0];
-      if (!feature) return;
-      onSelectRoute(Number(feature.properties?.index));
+      if (!feature || !plan) return;
+      const index = Number(feature.properties?.index);
+      onSelectRoute(index);
+      const route = plan.routes[index];
+      if (route) showRoutePopup(route, event.lngLat);
     };
 
     const enter = () => void (instance.getCanvas().style.cursor = "pointer");

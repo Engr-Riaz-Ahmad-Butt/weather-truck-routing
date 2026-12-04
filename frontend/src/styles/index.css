@@ -636,7 +636,9 @@ button { font: inherit; color: inherit; }
 
 .route-card__stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  /* Wraps to two rows rather than crushing four stats into a narrow sidebar
+     or a phone panel. */
+  grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr));
   gap: var(--s2);
   margin-bottom: var(--s3);
 }
@@ -984,14 +986,14 @@ input[type="range"]::-moz-range-thumb {
   padding: 0 0.3rem !important;
 }
 
-.popup { width: 15rem; color: var(--text-primary); font-family: var(--font-sans); }
+.popup { width: 16rem; color: var(--text-primary); font-family: var(--font-sans); }
 
 .popup__head { padding: var(--s3); border-bottom: 1px solid var(--border-subtle); }
 .popup__title { font-size: 0.8125rem; font-weight: 650; }
 .popup__sub { font-size: 0.6875rem; color: var(--text-tertiary); margin-top: 0.1rem; }
 .popup__body { padding: var(--s3); display: flex; flex-direction: column; gap: var(--s2); }
 
-.popup__grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); }
+.popup__grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2) var(--s1); }
 .popup__metric { display: flex; flex-direction: column; gap: 0.1rem; }
 .popup__metric-value { font-size: 0.8125rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .popup__metric-label { font-size: 0.5625rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-tertiary); }

@@ -22,7 +22,7 @@ from routing.services.geometry import (
     initial_bearing_degrees,
 )
 from routing.services.routing_api import RouteCandidate
-from routing.services.weather import ForecastGrid, HourlyForecast
+from routing.services.weather import ForecastGrid, HourlyForecast, _dedupe_key
 
 ORIGIN = (-87.6298, 41.8781)      # Chicago
 DESTINATION = (-104.99, 39.74)    # Denver
@@ -83,7 +83,10 @@ class FakeWeather:
         wind = self.conditions.get("wind", 5.0)
         forecasts = {}
         for coord in coords:
-            key = (round(coord[0], 2), round(coord[1], 2))
+            # Snap exactly as the real client does, so the fake exercises the
+            # same lookup path instead of silently relying on the grid's
+            # nearest-neighbour fallback.
+            key = _dedupe_key(coord)
             forecasts[key] = HourlyForecast(
                 coord=key,
                 times=[DAY_START + timedelta(hours=h) for h in range(hours)],

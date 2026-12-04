@@ -497,6 +497,24 @@ waking up rather than appearing broken.
 migrations to run at deploy time. Trip history would be the one change that
 needs it.
 
+**Staying inside the weather provider's quota.** Open-Meteo bills by
+*locations x variables x days*, not by request count, so every variable asked
+for is paid for at every checkpoint of every route. A 1,000-mile trip at
+10-mile spacing is ~340 checkpoints plus the corridor grid, which adds up fast
+— during development it exhausted the hourly allowance and the API started
+answering `429`. Three changes brought a plan's cost down substantially: the
+request now asks for exactly the five variables the app uses (`precipitation`
+was being fetched and never even parsed), forecast points are snapped to a
+~5.5 km grid well inside the models' own ~11 km resolution, and the heatmap
+corridor is capped at 160 points because it is smoothed context while every
+checkpoint is a scored decision.
+
+A quota breach is also no longer retried. urllib3 honours `Retry-After` by
+sleeping *inside* the request, and a free tier answers with minutes — one real
+plan blocked for 134 seconds before failing anyway. Rate limits now fail fast
+and the message carries the actual retry window, which matters more to a
+waiting user than a generic "try again later".
+
 **In-process caching, not Redis.** Caching here is load-bearing rather than an
 optimisation — Nominatim permits about one request a second and the public OSRM
 server is rate limited. `LocMemCache` is sufficient for a single instance; a
