@@ -1,0 +1,305 @@
+"""Hourly forecasts from Open-Meteo (no API key required).
+
+Why this module batches so aggressively
+---------------------------------------
+A 1,000-mile trip sampled every 10 miles is ~100 checkpoints, and three route
+options means up to 300 forecast lookups for a single plan. Done one at a time
+that is 300 round trips and a minute of latency. Open-Meteo accepts many
+coordinates in a single request, so the whole plan resolves in two or three
+calls -- measured at ~1.5s for 101 locations.
+
+Units are requested directly in the units the risk rules are written in (mph,
+inches) so no conversion maths sits between the provider and the thresholds.
+`rain` and `snowfall` are requested as separate fields rather than using the
+combined `precipitation` field: precipitation includes the liquid equivalent of
+melted snow, so using it would count a snowstorm against the rain thresholds as
+well as the snow ones and double-penalise the route.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+from bisect import bisect_left
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+from django.conf import settings
+from django.core.cache import cache
+
+from routing.exceptions import WeatherError
+from routing.services.geometry import Coord
+from routing.services.http_client import cache_key, request_json
+
+logger = logging.getLogger(__name__)
+
+HOURLY_VARIABLES = (
+    "wind_speed_10m",
+    "wind_gusts_10m",
+    "rain",
+    "snowfall",
+    "precipitation",
+    "temperature_2m",
+    "weather_code",
+)
+
+#: Open-Meteo's models have ~11 km resolution, so coordinates closer together
+#: than ~1 km return identical data. Deduplicating at 2 decimal places costs
+#: nothing physically and collapses the shared leading miles of overlapping
+#: route options into a single lookup.
+DEDUPE_PRECISION = 2
+
+#: Open-Meteo serves at most 16 days of forecast.
+MAX_FORECAST_DAYS = 16
+
+
+@dataclass(frozen=True)
+class WeatherSample:
+    """Conditions at one place at one hour."""
+
+    valid_at: datetime
+    wind_mph: float
+    gust_mph: float
+    rain_in_per_hr: float
+    snow_in_per_hr: float
+    temperature_f: float
+    weather_code: int
+    #: True when the requested time fell outside the forecast and the nearest
+    #: available hour was used instead. Surfaced to the UI rather than hidden.
+    clamped: bool = False
+
+    def to_dict(self) -> dict:
+        return {
+            "valid_at": self.valid_at.isoformat(),
+            "wind_mph": round(self.wind_mph, 1),
+            "gust_mph": round(self.gust_mph, 1),
+            "rain_in_per_hr": round(self.rain_in_per_hr, 3),
+            "snow_in_per_hr": round(self.snow_in_per_hr, 3),
+            "temperature_f": round(self.temperature_f, 1),
+            "weather_code": self.weather_code,
+            "clamped": self.clamped,
+        }
+
+
+@dataclass
+class HourlyForecast:
+    """A full hourly time series for one coordinate."""
+
+    coord: Coord
+    times: list[datetime]
+    wind_mph: list[float]
+    gust_mph: list[float]
+    rain_in: list[float]
+    snow_in: list[float]
+    temperature_f: list[float]
+    weather_code: list[int]
+
+    def sample_at(self, when: datetime) -> WeatherSample:
+        """Conditions at the hour containing `when`.
+
+        Times are a contiguous hourly series, so the index is found
+        arithmetically rather than by scanning.
+        """
+        if not self.times:
+            raise WeatherError("The forecast contained no hours.")
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+
+        offset_hours = (when - self.times[0]).total_seconds() / 3600.0
+        index = int(math.floor(offset_hours + 0.5))
+        clamped = index < 0 or index >= len(self.times)
+        index = max(0, min(len(self.times) - 1, index))
+
+        return WeatherSample(
+            valid_at=self.times[index],
+            wind_mph=_value(self.wind_mph, index),
+            gust_mph=_value(self.gust_mph, index),
+            rain_in_per_hr=_value(self.rain_in, index),
+            snow_in_per_hr=_value(self.snow_in, index),
+            temperature_f=_value(self.temperature_f, index),
+            weather_code=int(_value(self.weather_code, index)),
+            clamped=clamped,
+        )
+
+    def series_from(self, start: datetime, hours: int) -> list[WeatherSample]:
+        """`hours` consecutive hourly samples beginning at `start`.
+
+        Used by the heatmap, which needs every frame of the 0-48 hour window up
+        front so the slider can scrub without refetching.
+        """
+        return [self.sample_at(start + timedelta(hours=h)) for h in range(hours)]
+
+
+def _value(series: list, index: int) -> float:
+    """Read a series defensively: Open-Meteo sends null for missing hours."""
+    try:
+        raw = series[index]
+    except (IndexError, TypeError):
+        return 0.0
+    if raw is None:
+        return 0.0
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return 0.0
+    return 0.0 if math.isnan(value) else value
+
+
+class ForecastGrid:
+    """Forecasts for a set of coordinates, queryable by position.
+
+    Lookups snap to the deduplicated grid the forecasts were fetched on, so a
+    caller can ask for any coordinate it originally supplied.
+    """
+
+    def __init__(self, forecasts: dict[tuple[float, float], HourlyForecast]):
+        self._forecasts = forecasts
+        self._keys = sorted(forecasts.keys())
+
+    def __len__(self) -> int:
+        return len(self._forecasts)
+
+    def for_coord(self, coord: Coord) -> HourlyForecast:
+        key = _dedupe_key(coord)
+        forecast = self._forecasts.get(key)
+        if forecast is not None:
+            return forecast
+        if not self._keys:
+            raise WeatherError("No forecast data is available for this trip.")
+        # Defensive fallback: snap to the nearest fetched grid cell.
+        nearest = min(
+            self._keys,
+            key=lambda k: (k[0] - key[0]) ** 2 + (k[1] - key[1]) ** 2,
+        )
+        logger.debug("Forecast miss for %s; snapped to %s", key, nearest)
+        return self._forecasts[nearest]
+
+    def coords(self) -> list[tuple[float, float]]:
+        return list(self._keys)
+
+
+def _dedupe_key(coord: Coord) -> tuple[float, float]:
+    return (round(float(coord[0]), DEDUPE_PRECISION), round(float(coord[1]), DEDUPE_PRECISION))
+
+
+def forecast_days_needed(start: datetime, end: datetime) -> int:
+    """How many forecast days to request to cover a window.
+
+    Open-Meteo counts days from 00:00 today in the requested timezone, so the
+    span is measured from the start of the current UTC day, not from `start`.
+    """
+    now = datetime.now(timezone.utc)
+    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    horizon = max(end, start, now)
+    days = math.ceil((horizon - day_start).total_seconds() / 86400.0) + 1
+    return max(2, min(MAX_FORECAST_DAYS, days))
+
+
+def fetch_forecasts(coords: list[Coord], *, start: datetime, end: datetime) -> ForecastGrid:
+    """Fetch hourly forecasts for every coordinate, in as few calls as possible."""
+    if not coords:
+        raise WeatherError("No locations were supplied for the forecast.")
+
+    unique: list[tuple[float, float]] = []
+    seen: set[tuple[float, float]] = set()
+    for coord in coords:
+        key = _dedupe_key(coord)
+        if key not in seen:
+            seen.add(key)
+            unique.append(key)
+
+    days = forecast_days_needed(start, end)
+    logger.info(
+        "Fetching %d-day forecast for %d unique points (from %d requested).",
+        days, len(unique), len(coords),
+    )
+
+    forecasts: dict[tuple[float, float], HourlyForecast] = {}
+    batch_size = max(1, settings.WEATHER_BATCH_SIZE)
+    for offset in range(0, len(unique), batch_size):
+        batch = unique[offset : offset + batch_size]
+        forecasts.update(_fetch_batch(batch, days=days))
+
+    if not forecasts:
+        raise WeatherError("The weather service returned no usable forecast data.")
+    return ForecastGrid(forecasts)
+
+
+def _fetch_batch(batch: list[tuple[float, float]], *, days: int) -> dict:
+    key = cache_key("weather", {"points": batch, "days": days})
+    cached = cache.get(key)
+    if cached is not None:
+        return {k: _forecast_from_cache(k, v) for k, v in cached.items()}
+
+    payload = request_json(
+        "GET",
+        settings.OPEN_METEO_BASE_URL,
+        params={
+            "latitude": ",".join(f"{lat:.4f}" for _, lat in batch),
+            "longitude": ",".join(f"{lon:.4f}" for lon, _ in batch),
+            "hourly": ",".join(HOURLY_VARIABLES),
+            # Request the units the risk rules are written in.
+            "wind_speed_unit": "mph",
+            "precipitation_unit": "inch",
+            "temperature_unit": "fahrenheit",
+            "timezone": "UTC",
+            "forecast_days": days,
+        },
+        service="weather service",
+    )
+
+    # Open-Meteo returns a bare object for one location and a list for many.
+    entries = payload if isinstance(payload, list) else [payload]
+    if len(entries) != len(batch):
+        raise WeatherError(
+            "The weather service returned a different number of locations than requested.",
+            detail={"requested": len(batch), "returned": len(entries)},
+        )
+
+    forecasts: dict[tuple[float, float], HourlyForecast] = {}
+    serialisable: dict = {}
+    for requested_key, entry in zip(batch, entries):
+        if entry.get("error"):
+            raise WeatherError(
+                str(entry.get("reason") or "The weather service rejected the request."),
+                detail={"point": requested_key},
+            )
+        hourly = entry.get("hourly") or {}
+        raw_times = hourly.get("time") or []
+        if not raw_times:
+            raise WeatherError("The weather service returned an empty time series.")
+
+        record = {
+            "times": raw_times,
+            "wind_mph": hourly.get("wind_speed_10m") or [],
+            "gust_mph": hourly.get("wind_gusts_10m") or [],
+            "rain_in": hourly.get("rain") or [],
+            "snow_in": hourly.get("snowfall") or [],
+            "temperature_f": hourly.get("temperature_2m") or [],
+            "weather_code": hourly.get("weather_code") or [],
+        }
+        serialisable[requested_key] = record
+        forecasts[requested_key] = _forecast_from_cache(requested_key, record)
+
+    cache.set(key, serialisable, settings.WEATHER_CACHE_SECONDS)
+    return forecasts
+
+
+def _forecast_from_cache(key: tuple[float, float], record: dict) -> HourlyForecast:
+    return HourlyForecast(
+        coord=(key[0], key[1]),
+        times=[_parse_hour(t) for t in record["times"]],
+        wind_mph=list(record["wind_mph"]),
+        gust_mph=list(record["gust_mph"]),
+        rain_in=list(record["rain_in"]),
+        snow_in=list(record["snow_in"]),
+        temperature_f=list(record["temperature_f"]),
+        weather_code=list(record["weather_code"]),
+    )
+
+
+def _parse_hour(value: str | datetime) -> datetime:
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    # Open-Meteo emits naive local time; we always request UTC.
+    return datetime.fromisoformat(value).replace(tzinfo=timezone.utc)

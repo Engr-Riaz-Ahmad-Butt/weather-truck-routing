@@ -1,0 +1,28 @@
+# Render blueprint: one web service running the Docker image, which serves both
+# the API and the React bundle from a single origin.
+#
+# Nothing here is required to run the app -- every third-party service it uses
+# has a working keyless default -- so the service deploys green with no secrets
+# configured. ORS_API_KEY is optional and only improves route alternatives.
+services:
+  - type: web
+    name: weather-truck-routing
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: oregon
+    healthCheckPath: /api/health/
+    envVars:
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_DEBUG
+        value: "False"
+      # Routing: leave ORS_API_KEY unset to use the keyless public OSRM server.
+      # Setting it switches to OpenRouteService's heavy-goods-vehicle profile,
+      # which respects truck weight and height restrictions.
+      - key: ORS_API_KEY
+        sync: false
+      # Identifies this app to Nominatim, as its usage policy requires. It
+      # deliberately carries no personal data.
+      - key: GEOCODER_USER_AGENT
+        value: WeatherTruckRouting/1.0
