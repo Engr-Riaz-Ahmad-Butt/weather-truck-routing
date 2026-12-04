@@ -16,6 +16,17 @@ logger = logging.getLogger(__name__)
 #: Nominatim asks for <= 1 request/second.
 _limiter = RateLimiter(min_interval_seconds=1.05)
 
+#: Address fields to try, most specific first, when naming a place.
+_LOCALITY_FIELDS = (
+    "city",
+    "town",
+    "village",
+    "hamlet",
+    "municipality",
+    "suburb",
+    "county",
+)
+
 
 @dataclass(frozen=True)
 class Place:
@@ -38,6 +49,41 @@ class Place:
             "longitude": self.longitude,
             "latitude": self.latitude,
         }
+
+
+def _short_name(result: dict, fallback: str) -> str:
+    """Compose a clean "City, State, Country" label.
+
+    Nominatim's `display_name` is a full postal hierarchy -- "Chicago, South
+    Chicago Township, Cook County, Illinois, United States" -- which is too
+    noisy for a route card. The structured address fields give a label a driver
+    would actually recognise.
+    """
+    address = result.get("address") or {}
+    parts: list[str] = []
+
+    primary = (result.get("name") or "").strip()
+    if primary:
+        parts.append(primary)
+    else:
+        for field in _LOCALITY_FIELDS:
+            value = (address.get(field) or "").strip()
+            if value:
+                parts.append(value)
+                break
+
+    state = (address.get("state") or address.get("province") or "").strip()
+    if state and state not in parts:
+        parts.append(state)
+
+    country = (address.get("country") or "").strip()
+    if country and country not in parts:
+        parts.append(country)
+
+    if parts:
+        return ", ".join(parts)
+    display = (result.get("display_name") or "").strip()
+    return display or fallback
 
 
 def geocode(query: str) -> Place:
@@ -66,8 +112,8 @@ def geocode(query: str) -> Place:
         params={
             "q": cleaned,
             "format": "jsonv2",
-            "limit": 1,
-            "addressdetails": 0,
+            "limit": 5,
+            "addressdetails": 1,
         },
         headers={"User-Agent": settings.GEOCODER_USER_AGENT},
         service="geocoding service",
@@ -80,11 +126,11 @@ def geocode(query: str) -> Place:
             detail={"query": cleaned},
         )
 
-    best = payload[0]
+    best = _best_result(payload)
     try:
         place = Place(
             query=cleaned,
-            name=best.get("display_name") or cleaned,
+            name=_short_name(best, cleaned),
             longitude=float(best["lon"]),
             latitude=float(best["lat"]),
         )
@@ -96,3 +142,34 @@ def geocode(query: str) -> Place:
 
     cache.set(key, place.__dict__, settings.GEOCODE_CACHE_SECONDS)
     return place
+
+
+def _best_result(results: list[dict]) -> dict:
+    """Prefer a populated place over a road, building or administrative area.
+
+    Searching "Denver, CO" can return a highway junction or a county boundary
+    above the city itself. For trip planning the settlement is almost always
+    what the driver meant, so settlements are ranked first and Nominatim's own
+    importance score breaks ties within a rank.
+    """
+    preferred_classes = {"place", "boundary"}
+    preferred_types = {
+        "city", "town", "village", "hamlet", "municipality",
+        "administrative", "suburb",
+    }
+
+    def score(result: dict) -> tuple:
+        category = (result.get("category") or result.get("class") or "").lower()
+        place_type = (result.get("type") or "").lower()
+        rank = 0
+        if category == "place" and place_type in preferred_types:
+            rank = 2
+        elif category in preferred_classes or place_type in preferred_types:
+            rank = 1
+        try:
+            importance = float(result.get("importance") or 0.0)
+        except (TypeError, ValueError):
+            importance = 0.0
+        return (rank, importance)
+
+    return max(results, key=score)

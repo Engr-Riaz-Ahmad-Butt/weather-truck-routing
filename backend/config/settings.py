@@ -65,6 +65,11 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    # The heatmap cube is ~260 KB of JSON (220 corridor points x 48 hours x 4
+    # values) and compresses roughly 8x. Sending every frame up front is what
+    # makes the time slider scrub instantly, so compressing it is what makes
+    # that affordable.
+    "django.middleware.gzip.GZipMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.middleware.common.CommonMiddleware",
 ]

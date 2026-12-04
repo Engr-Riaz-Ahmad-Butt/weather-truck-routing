@@ -50,6 +50,15 @@ DUPLICATE_OVERLAP_THRESHOLD = 0.65
 #: Fingerprint grid size in decimal degrees (~1.1 km).
 FINGERPRINT_PRECISION = 2
 
+#: Detour search. Lateral offset is expressed as a fraction of the straight-line
+#: trip length so it scales from a 50-mile run to a coast-to-coast haul, bounded
+#: at both ends. Attempts are capped because each one is a routing request.
+DETOUR_OFFSET_FRACTIONS = (0.12, 0.28)
+DETOUR_ANCHOR_FRACTIONS = (0.5, 0.33)
+MIN_DETOUR_OFFSET_MILES = 20.0
+MAX_DETOUR_OFFSET_MILES = 200.0
+MAX_DETOUR_ATTEMPTS = 5
+
 
 @dataclass
 class RouteCandidate:
@@ -344,7 +353,16 @@ def _add_detour_candidates(
     *,
     want: int,
 ) -> list[RouteCandidate]:
-    """Top up to `want` routes by forcing detours through offset via-points."""
+    """Top up to `want` routes by forcing detours through offset via-points.
+
+    Attempts are ordered cheapest-first and stop the moment enough distinct
+    routes exist, so the common case costs one extra request. A via-point can
+    land in a lake, inside a national park or on the wrong side of a mountain
+    range, and the resulting detour can also turn out to be a near-duplicate of
+    a route already accepted -- so a single fixed offset is not enough to
+    reliably produce a third option. Trying a few placements, alternating sides
+    and widening the offset, is what makes three routes dependable.
+    """
     accepted: list[RouteCandidate] = []
     for candidate in candidates:
         if _is_distinct(candidate, accepted):
@@ -355,27 +373,45 @@ def _add_detour_candidates(
 
     direct_miles = haversine_miles(origin, destination)
     bearing = initial_bearing_degrees(origin, destination)
-    midpoint = destination_point(origin, bearing, direct_miles / 2.0)
-    # Bow the route out by ~12% of the trip length: enough to find a different
-    # corridor, not so much that the detour is absurd.
-    offset_miles = min(120.0, max(15.0, direct_miles * 0.12))
 
-    for side in (90.0, -90.0):
-        if len(accepted) >= want:
+    attempts: list[tuple[float, float, float]] = []
+    for fraction_of_trip in DETOUR_OFFSET_FRACTIONS:
+        offset_miles = min(
+            MAX_DETOUR_OFFSET_MILES,
+            max(MIN_DETOUR_OFFSET_MILES, direct_miles * fraction_of_trip),
+        )
+        for along in DETOUR_ANCHOR_FRACTIONS:
+            for side in (90.0, -90.0):
+                attempts.append((along, side, offset_miles))
+
+    for attempt_number, (along, side, offset_miles) in enumerate(attempts, start=1):
+        if len(accepted) >= want or attempt_number > MAX_DETOUR_ATTEMPTS:
             break
-        via = destination_point(midpoint, (bearing + side) % 360.0, offset_miles)
+        anchor = destination_point(origin, bearing, direct_miles * along)
+        via = destination_point(anchor, (bearing + side) % 360.0, offset_miles)
         try:
             detours = _fetch_osrm(origin, destination, want=1, via=via)
         except (RoutingError, UpstreamUnavailable) as exc:
-            # A via-point can land in a lake or a roadless area. That is an
-            # expected outcome of synthesising options, not a request failure.
-            logger.info("Detour via %s unusable: %s", via, exc)
+            # An unroutable via-point is an expected outcome of synthesising
+            # options, not a failure of the user's request.
+            logger.info("Detour via %.3f,%.3f unusable: %s", via[0], via[1], exc)
             continue
         for detour in detours:
             if _is_distinct(detour, accepted):
                 detour.synthetic = True
                 accepted.append(detour)
+                logger.info(
+                    "Synthesised alternate corridor: %.0f mi via offset %.0f mi "
+                    "at %.0f%% along the trip.",
+                    detour.distance_miles, offset_miles, along * 100,
+                )
 
+    if len(accepted) < want:
+        logger.info(
+            "Only %d distinct route(s) available after %d detour attempts; "
+            "returning what exists rather than padding with duplicates.",
+            len(accepted), min(len(attempts), MAX_DETOUR_ATTEMPTS),
+        )
     return accepted
 
 
