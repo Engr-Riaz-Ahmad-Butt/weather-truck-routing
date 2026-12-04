@@ -70,10 +70,10 @@ export default function CheckpointDrawer({
                   data-active={activeCheckpoint === checkpoint.index}
                   onClick={() => onSelectCheckpoint(checkpoint.index)}
                 >
-                  <td style={{ color: "var(--text-tertiary)" }}>{checkpoint.index + 1}</td>
-                  <td className="num">{formatMiles(checkpoint.distance_miles)}</td>
-                  <td className="tnum">{formatClock(checkpoint.eta)}</td>
-                  <td>
+                  <td data-label="#" style={{ color: "var(--text-tertiary)" }}>{checkpoint.index + 1}</td>
+                  <td className="num" data-label="Mile">{formatMiles(checkpoint.distance_miles)}</td>
+                  <td className="tnum" data-label="ETA">{formatClock(checkpoint.eta)}</td>
+                  <td data-label="Risk">
                     <span
                       className="risk-pill"
                       style={{ background: style.soft, color: style.color }}
@@ -82,15 +82,15 @@ export default function CheckpointDrawer({
                       {checkpoint.risk_label}
                     </span>
                   </td>
-                  <td style={{ color: "var(--text-tertiary)", fontSize: "0.75rem" }}>
+                  <td data-label="Cause" style={{ color: "var(--text-tertiary)", fontSize: "0.75rem" }}>
                     {checkpoint.risk_score > 0
                       ? DRIVER_LABELS[checkpoint.risk_driver] ?? checkpoint.risk_driver
                       : "—"}
                   </td>
-                  <td className="num">{formatWind(checkpoint.weather.wind_mph)}</td>
-                  <td className="num">{formatRate(checkpoint.weather.rain_in_per_hr)}</td>
-                  <td className="num">{formatRate(checkpoint.weather.snow_in_per_hr)}</td>
-                  <td className="reason">{checkpoint.risk_reasons[0]}</td>
+                  <td className="num" data-label="Wind">{formatWind(checkpoint.weather.wind_mph)}</td>
+                  <td className="num" data-label="Rain">{formatRate(checkpoint.weather.rain_in_per_hr)}</td>
+                  <td className="num" data-label="Snow">{formatRate(checkpoint.weather.snow_in_per_hr)}</td>
+                  <td className="reason" data-label="Why">{checkpoint.risk_reasons[0]}</td>
                 </tr>
               );
             })}

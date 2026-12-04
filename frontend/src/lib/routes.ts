@@ -3,12 +3,16 @@ import type { Checkpoint, Route } from "./types";
 /**
  * Per-route line colours.
  *
- * Deliberately chosen from hues the risk ramp does not use (green, yellow,
- * orange, red, magenta). If a route line were orange it would read as a High
- * risk warning, so routes get sky / violet / teal and risk keeps the warm end
- * of the spectrum to itself.
+ * Constrained from three directions. They must not collide with the risk ramp
+ * (green / yellow / orange / red / magenta), or an orange route line reads as a
+ * High-risk warning. They must not collide with the cyan UI accent, or a route
+ * looks like a control. And they must stay legible on both the near-black and
+ * the near-white basemap, which rules out the pale 300-level shades that look
+ * good on dark and vanish on light.
+ *
+ * Mid-tone blue, purple and teal satisfy all three.
  */
-export const ROUTE_COLORS = ["#38bdf8", "#a78bfa", "#2dd4bf", "#f472b6"] as const;
+export const ROUTE_COLORS = ["#3b82f6", "#a855f7", "#14b8a6", "#64748b"] as const;
 
 export function routeColor(index: number): string {
   return ROUTE_COLORS[index % ROUTE_COLORS.length] as string;

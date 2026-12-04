@@ -80,6 +80,8 @@ export default function App() {
   });
 
   const [copied, setCopied] = useState(false);
+  /** Slide-over trip panel. Styling makes it a no-op above 56rem. */
+  const [panelOpen, setPanelOpen] = useState(false);
   const inFlight = useRef<AbortController | null>(null);
   const autoPlanned = useRef(false);
 
@@ -185,6 +187,15 @@ export default function App() {
     void submit(demo);
   }, [submit]);
 
+  useEffect(() => {
+    if (!panelOpen) return;
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPanelOpen(false);
+    };
+    window.addEventListener("keydown", onEscape);
+    return () => window.removeEventListener("keydown", onEscape);
+  }, [panelOpen]);
+
   /* Plan immediately when arriving from a shared link. */
   useEffect(() => {
     if (!SHARED.auto || autoPlanned.current) return;
@@ -255,10 +266,21 @@ export default function App() {
         onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
         health={health}
         plan={plan}
+        panelOpen={panelOpen}
+        onTogglePanel={() => setPanelOpen((open) => !open)}
       />
 
       <div className="app__body">
-        <aside className="sidebar">
+        <button
+          type="button"
+          className="scrim"
+          data-visible={panelOpen}
+          aria-hidden="true"
+          tabIndex={-1}
+          onClick={() => setPanelOpen(false)}
+        />
+
+        <aside className="sidebar" id="trip-panel" data-open={panelOpen}>
           <div className="sidebar__scroll">
             <section>
               <div className="section__label">Trip</div>
@@ -375,6 +397,11 @@ export default function App() {
                       onSelect={() => {
                         setSelectedRouteIndex(route.index);
                         setActiveCheckpoint(null);
+                        // On a phone the panel covers the map it just
+                        // changed, so get out of the way.
+                        if (window.matchMedia("(max-width: 56rem)").matches) {
+                          setPanelOpen(false);
+                        }
                       }}
                     />
                   ))}

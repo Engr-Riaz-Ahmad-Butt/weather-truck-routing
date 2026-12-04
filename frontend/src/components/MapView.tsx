@@ -324,10 +324,15 @@ export default function MapView({
           [Math.min(...lons), Math.min(...lats)],
           [Math.max(...lons), Math.max(...lats)],
         ];
+        // Leave room for the floating panels rather than hiding the route
+        // beneath them -- but scale the inset to the viewport, because on a
+        // phone a 240px right padding is most of the canvas and MapLibre
+        // would have nothing left to fit the route into.
+        const narrow = instance.getContainer().clientWidth < 900;
         instance.fitBounds(bounds, {
-          // Leave room for the floating panels rather than hiding the route
-          // under them.
-          padding: { top: 90, right: 240, bottom: 150, left: 190 },
+          padding: narrow
+            ? { top: 70, right: 30, bottom: 120, left: 30 }
+            : { top: 90, right: 240, bottom: 150, left: 190 },
           duration: 900,
         });
       }
@@ -566,13 +571,31 @@ function addLayers(instance: MapLibreMap) {
     source: SOURCES.checkpoints,
     paint: {
       "circle-color": MAP_RISK_COLOR_EXPRESSION as never,
+      // Zoom interpolation outermost (see the note on line-width), with the
+      // data-driven sizing inside each stop. Fixed radii made the checkpoints
+      // merge into one thick chain when a 1,000-mile trip is framed on a
+      // phone; scaling them with zoom keeps the route readable at every scale.
+      // Severe and No Travel points stay proportionally larger throughout,
+      // because the few dangerous checkpoints must be findable at a glance.
       "circle-radius": [
-        "case",
-        ["==", ["get", "selected"], true],
-        // Severe and No Travel points are drawn larger: on a 1,000-mile route
-        // the few dangerous checkpoints must be findable at a glance.
-        ["case", [">=", ["get", "risk"], 3], 7, [">=", ["get", "risk"], 1], 5.5, 4],
-        2.6,
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        3, [
+          "case", ["==", ["get", "selected"], true],
+          ["case", [">=", ["get", "risk"], 3], 4.5, [">=", ["get", "risk"], 1], 3.6, 2.6],
+          1.6,
+        ],
+        6, [
+          "case", ["==", ["get", "selected"], true],
+          ["case", [">=", ["get", "risk"], 3], 7, [">=", ["get", "risk"], 1], 5.5, 4],
+          2.6,
+        ],
+        11, [
+          "case", ["==", ["get", "selected"], true],
+          ["case", [">=", ["get", "risk"], 3], 9.5, [">=", ["get", "risk"], 1], 7.5, 5.5],
+          3.4,
+        ],
       ],
       "circle-opacity": ["case", ["==", ["get", "selected"], true], 1, 0.4],
       "circle-stroke-width": ["case", ["==", ["get", "selected"], true], 1.6, 0],
