@@ -47,6 +47,11 @@ logger = logging.getLogger(__name__)
 #: Two candidates whose coarse fingerprints overlap by more than this are
 #: treated as the same road, not two options.
 DUPLICATE_OVERLAP_THRESHOLD = 0.65
+#: Fallback threshold used only to fill the last slot when strict filtering
+#: left fewer than three routes. A candidate sharing 80% of its length but
+#: diverging for the other 20% is a weak option, yet still a real choice and
+#: more useful to a driver than an empty slot.
+RELAXED_OVERLAP_THRESHOLD = 0.88
 #: Fingerprint grid size in decimal degrees (~1.1 km).
 FINGERPRINT_PRECISION = 2
 
@@ -355,13 +360,18 @@ def _add_detour_candidates(
 ) -> list[RouteCandidate]:
     """Top up to `want` routes by forcing detours through offset via-points.
 
-    Attempts are ordered cheapest-first and stop the moment enough distinct
+    Attempts are ordered cheapest-first and stop as soon as enough distinct
     routes exist, so the common case costs one extra request. A via-point can
     land in a lake, inside a national park or on the wrong side of a mountain
-    range, and the resulting detour can also turn out to be a near-duplicate of
-    a route already accepted -- so a single fixed offset is not enough to
-    reliably produce a third option. Trying a few placements, alternating sides
-    and widening the offset, is what makes three routes dependable.
+    range, so a single fixed offset is not enough to reliably produce a third
+    option -- alternating sides and widening the offset is what makes three
+    routes dependable.
+
+    Detours rejected as too similar are kept in a pool rather than thrown away.
+    If strict filtering leaves fewer than `want` routes, the most distinct
+    pooled candidates fill the remaining slots under a relaxed threshold. On a
+    short trip there may genuinely be only two sensible corridors, and a weak
+    third option tells the driver more than a missing one.
     """
     accepted: list[RouteCandidate] = []
     for candidate in candidates:
@@ -384,6 +394,7 @@ def _add_detour_candidates(
             for side in (90.0, -90.0):
                 attempts.append((along, side, offset_miles))
 
+    pool: list[RouteCandidate] = []
     for attempt_number, (along, side, offset_miles) in enumerate(attempts, start=1):
         if len(accepted) >= want or attempt_number > MAX_DETOUR_ATTEMPTS:
             break
@@ -397,36 +408,63 @@ def _add_detour_candidates(
             logger.info("Detour via %.3f,%.3f unusable: %s", via[0], via[1], exc)
             continue
         for detour in detours:
+            detour.synthetic = True
             if _is_distinct(detour, accepted):
-                detour.synthetic = True
                 accepted.append(detour)
                 logger.info(
                     "Synthesised alternate corridor: %.0f mi via offset %.0f mi "
                     "at %.0f%% along the trip.",
                     detour.distance_miles, offset_miles, along * 100,
                 )
+            else:
+                pool.append(detour)
+
+    # Relaxed fill: take the most distinct leftovers, best first.
+    while len(accepted) < want and pool:
+        pool.sort(key=lambda candidate: _max_overlap(candidate, accepted))
+        best = pool.pop(0)
+        overlap = _max_overlap(best, accepted)
+        if overlap > RELAXED_OVERLAP_THRESHOLD:
+            break
+        accepted.append(best)
+        logger.info(
+            "Added a partially overlapping alternate (%.0f%% shared) to reach "
+            "%d route options.",
+            overlap * 100, len(accepted),
+        )
 
     if len(accepted) < want:
         logger.info(
-            "Only %d distinct route(s) available after %d detour attempts; "
-            "returning what exists rather than padding with duplicates.",
-            len(accepted), min(len(attempts), MAX_DETOUR_ATTEMPTS),
+            "Only %d distinct route(s) exist for this trip; returning those "
+            "rather than padding with duplicates.",
+            len(accepted),
         )
     return accepted
 
 
-def _is_distinct(candidate: RouteCandidate, existing: list[RouteCandidate]) -> bool:
-    """True when `candidate` is not a near-duplicate of anything accepted."""
+def _max_overlap(candidate: RouteCandidate, existing: list[RouteCandidate]) -> float:
+    """Largest fractional overlap between `candidate` and any accepted route."""
     fingerprint = candidate.fingerprint()
     if not fingerprint:
-        return False
+        return 1.0
+    worst = 0.0
     for other in existing:
         other_fingerprint = other.fingerprint()
         smaller = min(len(fingerprint), len(other_fingerprint)) or 1
-        overlap = len(fingerprint & other_fingerprint) / smaller
-        if overlap > DUPLICATE_OVERLAP_THRESHOLD:
-            return False
-    return True
+        worst = max(worst, len(fingerprint & other_fingerprint) / smaller)
+    return worst
+
+
+def _is_distinct(
+    candidate: RouteCandidate,
+    existing: list[RouteCandidate],
+    *,
+    threshold: float = DUPLICATE_OVERLAP_THRESHOLD,
+) -> bool:
+    """True when `candidate` is not a near-duplicate of anything accepted."""
+    if not candidate.fingerprint():
+        return False
+    return _max_overlap(candidate, existing) <= threshold
 
 
 # --- Cache serialisation ---------------------------------------------------

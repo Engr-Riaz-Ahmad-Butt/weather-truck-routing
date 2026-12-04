@@ -1,8 +1,9 @@
 """Integration tests for the planner, with the providers stubbed out.
 
-Geocoding, routing and weather are replaced with deterministic fakes so these
-tests assert the orchestration -- ETA propagation, load handling, warnings,
-heatmap shape, scenario overlay -- rather than third-party behaviour.
+Geocoding, routing and weather are replaced with deterministic fakes (see
+tests/fakes.py) so these tests assert the orchestration -- ETA propagation,
+load handling, warnings, heatmap shape, scenario overlay -- rather than
+third-party behaviour.
 """
 
 from __future__ import annotations
@@ -13,99 +14,9 @@ import pytest
 
 from routing.exceptions import ForecastHorizonExceeded
 from routing.services import planner as planner_module
-from routing.services.geocoding import Place
-from routing.services.geometry import (
-    METERS_PER_MILE,
-    RoutePath,
-    destination_point,
-    initial_bearing_degrees,
-)
 from routing.services.planner import plan_trip
 from routing.services.risk import RiskLevel
-from routing.services.routing_api import RouteCandidate
-from routing.services.weather import ForecastGrid, HourlyForecast
-
-ORIGIN = (-87.6298, 41.8781)      # Chicago
-DESTINATION = (-104.99, 39.74)    # Denver
-DEPARTURE = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
-DAY_START = datetime(2026, 12, 5, 0, 0, tzinfo=timezone.utc)
-
-#: Fake routes head from the origin toward the destination, like real ones do.
-#: A fixture whose routes contradicted its own geocoder would quietly place
-#: simulated storms nowhere near the road and make scenario tests meaningless.
-BASE_BEARING = initial_bearing_degrees(ORIGIN, DESTINATION)
-SEGMENTS = 40
-
-
-def _path(total_miles: float, total_hours: float, bearing_offset: float = 0.0) -> RoutePath:
-    """A plausible route of a given length, bowed off the direct line."""
-    miles_per_segment = total_miles / SEGMENTS
-    coords = [ORIGIN]
-    for _ in range(SEGMENTS):
-        coords.append(
-            destination_point(coords[-1], BASE_BEARING + bearing_offset, miles_per_segment)
-        )
-    return RoutePath(
-        coords=coords,
-        segment_distances_m=[miles_per_segment * METERS_PER_MILE] * SEGMENTS,
-        segment_durations_s=[total_hours * 3600.0 / SEGMENTS] * SEGMENTS,
-    )
-
-
-class _Weather:
-    """Builds a forecast grid that answers for any coordinate asked of it."""
-
-    def __init__(self, **conditions):
-        self.conditions = conditions
-        self.calls = 0
-        self.last_point_count = 0
-
-    def __call__(self, coords, *, start, end):
-        self.calls += 1
-        self.last_point_count = len(coords)
-        hours = 96
-        forecasts = {}
-        for coord in coords:
-            key = (round(coord[0], 2), round(coord[1], 2))
-            forecasts[key] = HourlyForecast(
-                coord=key,
-                times=[DAY_START + timedelta(hours=h) for h in range(hours)],
-                wind_mph=[self.conditions.get("wind", 5.0)] * hours,
-                gust_mph=[self.conditions.get("wind", 5.0) * 1.3] * hours,
-                rain_in=[self.conditions.get("rain", 0.0)] * hours,
-                snow_in=[self.conditions.get("snow", 0.0)] * hours,
-                temperature_f=[35.0] * hours,
-                weather_code=[0] * hours,
-            )
-        return ForecastGrid(forecasts)
-
-
-@pytest.fixture
-def stub_providers(monkeypatch):
-    """Install fake geocoding and routing; return the weather stub for tuning."""
-    def fake_geocode(query):
-        coord = ORIGIN if "chicago" in query.lower() else DESTINATION
-        return Place(query=query, name=f"{query} (test)", longitude=coord[0], latitude=coord[1])
-
-    def fake_routes(origin, destination, *, want=3):
-        return [
-            RouteCandidate(path=_path(1000.0, 17.8), provider="test", via_roads=["I 80"]),
-            RouteCandidate(
-                path=_path(1100.0, 19.9, bearing_offset=5.0), provider="test", via_roads=["I 70"]
-            ),
-            RouteCandidate(
-                path=_path(1270.0, 23.6, bearing_offset=-6.0),
-                provider="test",
-                synthetic=True,
-                via_roads=["I 90"],
-            ),
-        ][:want]
-
-    weather = _Weather()
-    monkeypatch.setattr(planner_module, "geocode", fake_geocode)
-    monkeypatch.setattr(planner_module, "fetch_route_candidates", fake_routes)
-    monkeypatch.setattr(planner_module, "fetch_forecasts", weather)
-    return weather
+from tests.fakes import DEPARTURE, FakeWeather
 
 
 def _plan(**overrides):
@@ -168,7 +79,7 @@ def test_checkpoints_cover_the_route_from_origin_to_destination(stub_providers):
 
 def test_load_weight_changes_the_verdict_for_identical_weather(stub_providers, monkeypatch):
     """40 mph wind is High for a light truck and Severe for a heavy one."""
-    monkeypatch.setattr(planner_module, "fetch_forecasts", _Weather(wind=40.0))
+    monkeypatch.setattr(planner_module, "fetch_forecasts", FakeWeather(wind=40.0))
 
     light = _plan(load_lb=20_000)
     heavy = _plan(load_lb=45_000)
@@ -180,7 +91,7 @@ def test_load_weight_changes_the_verdict_for_identical_weather(stub_providers, m
 
 
 def test_no_travel_conditions_mark_every_route_undrivable(stub_providers, monkeypatch):
-    monkeypatch.setattr(planner_module, "fetch_forecasts", _Weather(wind=60.0))
+    monkeypatch.setattr(planner_module, "fetch_forecasts", FakeWeather(wind=60.0))
     plan = _plan()
     assert all(not r.summary.is_drivable for r in plan.routes)
     assert "No Travel" in plan.headline
@@ -225,7 +136,7 @@ def test_heatmap_can_be_skipped_for_a_lighter_response(stub_providers):
 
 
 def test_heatmap_levels_account_for_load(stub_providers, monkeypatch):
-    monkeypatch.setattr(planner_module, "fetch_forecasts", _Weather(wind=48.0))
+    monkeypatch.setattr(planner_module, "fetch_forecasts", FakeWeather(wind=48.0))
     light = _plan(load_lb=10_000).heatmap
     heavy = _plan(load_lb=50_000).heatmap
     # 45-54 mph is Severe under 30,000 lb and No Travel above it.
@@ -259,7 +170,7 @@ def test_scenario_raises_risk_above_the_calm_baseline(stub_providers):
 
 def test_scenario_never_lowers_genuinely_bad_real_weather(stub_providers, monkeypatch):
     """Overlay combines with max(), so a real storm is never softened."""
-    monkeypatch.setattr(planner_module, "fetch_forecasts", _Weather(wind=58.0))
+    monkeypatch.setattr(planner_module, "fetch_forecasts", FakeWeather(wind=58.0))
     plan = _plan(simulate="heavy_rain")
     assert plan.routes[0].summary.worst_level is RiskLevel.NO_TRAVEL
 
