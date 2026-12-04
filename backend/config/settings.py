@@ -177,6 +177,8 @@ OPEN_METEO_BASE_URL = os.environ.get(
 NOMINATIM_BASE_URL = os.environ.get(
     "NOMINATIM_BASE_URL", "https://nominatim.openstreetmap.org/search"
 )
+# Keyless fallback used when Nominatim refuses the host's IP.
+PHOTON_BASE_URL = os.environ.get("PHOTON_BASE_URL", "https://photon.komoot.io/api/")
 # Nominatim's usage policy requires an identifying User-Agent. It deliberately
 # carries no personal data.
 GEOCODER_USER_AGENT = os.environ.get("GEOCODER_USER_AGENT", "WeatherTruckRouting/1.0")

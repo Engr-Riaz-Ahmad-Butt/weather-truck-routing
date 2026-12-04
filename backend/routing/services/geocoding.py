@@ -1,4 +1,10 @@
-"""Turn a typed place name into coordinates, using Nominatim (no API key)."""
+"""Turn a typed place name into coordinates, using Nominatim (no API key).
+
+Nominatim throttles or blocks some shared cloud IP ranges (Render's included),
+so when it is unavailable the lookup falls back to Photon, a keyless geocoder
+built on the same OpenStreetMap data. Photon results are reshaped into
+Nominatim's format so ranking and naming stay in one place.
+"""
 
 from __future__ import annotations
 
@@ -8,7 +14,7 @@ from dataclasses import dataclass
 from django.conf import settings
 from django.core.cache import cache
 
-from routing.exceptions import GeocodingError
+from routing.exceptions import GeocodingError, UpstreamUnavailable
 from routing.services.http_client import RateLimiter, cache_key, request_json
 
 logger = logging.getLogger(__name__)
@@ -105,19 +111,11 @@ def geocode(query: str) -> Place:
     if cached is not None:
         return Place(**cached)
 
-    _limiter.wait()
-    payload = request_json(
-        "GET",
-        settings.NOMINATIM_BASE_URL,
-        params={
-            "q": cleaned,
-            "format": "jsonv2",
-            "limit": 5,
-            "addressdetails": 1,
-        },
-        headers={"User-Agent": settings.GEOCODER_USER_AGENT},
-        service="geocoding service",
-    )
+    try:
+        payload = _search_nominatim(cleaned)
+    except UpstreamUnavailable as exc:
+        logger.warning("Nominatim unavailable (%s); falling back to Photon", exc.message)
+        payload = _search_photon(cleaned)
 
     if not isinstance(payload, list) or not payload:
         raise GeocodingError(
@@ -142,6 +140,55 @@ def geocode(query: str) -> Place:
 
     cache.set(key, place.__dict__, settings.GEOCODE_CACHE_SECONDS)
     return place
+
+
+def _search_nominatim(query: str) -> list:
+    _limiter.wait()
+    return request_json(
+        "GET",
+        settings.NOMINATIM_BASE_URL,
+        params={
+            "q": query,
+            "format": "jsonv2",
+            "limit": 5,
+            "addressdetails": 1,
+        },
+        headers={"User-Agent": settings.GEOCODER_USER_AGENT},
+        service="geocoding service",
+    )
+
+
+def _search_photon(query: str) -> list:
+    """Query Photon and return its hits in Nominatim's result shape."""
+    payload = request_json(
+        "GET",
+        settings.PHOTON_BASE_URL,
+        params={"q": query, "limit": 5, "lang": "en"},
+        headers={"User-Agent": settings.GEOCODER_USER_AGENT},
+        service="geocoding service",
+    )
+    features = payload.get("features") if isinstance(payload, dict) else None
+    results: list[dict] = []
+    for index, feature in enumerate(features or []):
+        props = feature.get("properties") or {}
+        coords = (feature.get("geometry") or {}).get("coordinates") or []
+        if len(coords) < 2:
+            continue
+        results.append({
+            "name": props.get("name") or "",
+            "lon": coords[0],
+            "lat": coords[1],
+            "category": props.get("osm_key") or "",
+            "type": props.get("osm_value") or "",
+            # Photon lists hits best-first but has no score; keep its order.
+            "importance": 1.0 - index * 0.01,
+            "address": {
+                "city": props.get("city") or "",
+                "state": props.get("state") or "",
+                "country": props.get("country") or "",
+            },
+        })
+    return results
 
 
 def _best_result(results: list[dict]) -> dict:
