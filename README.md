@@ -63,11 +63,44 @@ The coloured band behind the slider is the risk the **selected route** meets in
 each hour, so the control shows when the trip is exposed instead of making you
 scrub blindly.
 
+### Works on a phone
+
+The layout is not a desktop page that merely survives a narrow viewport. Below
+56rem the two-pane layout would starve both panes, so the map takes the whole
+screen and the trip panel becomes a slide-over — the map is the reason the app
+exists, and squeezing it into half a phone screen to keep a form permanently
+visible would be the wrong trade. Choosing a route closes the panel, because
+it is covering the thing it just changed.
+
+The checkpoint table cannot fit nine columns in 390px, and dropping columns
+would discard the readings a driver is scanning for. Instead each row stops
+being a table row and becomes a self-labelled card, so nothing is lost.
+
+![Phone: full-screen map](docs/screenshots/04-phone-map.png) ![Phone: slide-over trip panel](docs/screenshots/05-phone-panel.png)
+
+Verified at 390×844, 834×1112 and 1680×950 by a scripted browser pass that
+asserts no horizontal overflow, that controls stay on screen, and that the
+panel opens and closes.
+
 ### Light and dark
 
 Follows the operating system by default; the toggle overrides it.
 
 ![Light theme, high wind scenario](docs/screenshots/03-light-theme.png)
+
+### A note on the palette
+
+The chrome is deliberately near-neutral graphite with a single cyan accent.
+Risk colour is the one thing in this app that must never be misread, so
+everything that is *not* risk — surfaces, borders, text, controls — stays grey,
+leaving the green-to-magenta ramp as the only saturated thing on screen. A
+blue-tinted surface, the usual dashboard default, competes with the route lines
+and dulls the ramp.
+
+Route lines are constrained from three directions: they must avoid the risk
+ramp, or an orange route reads as a High-risk warning; avoid the cyan accent,
+or a route looks like a control; and stay legible on both the near-black and
+the near-white basemap. Mid-tone blue, purple and teal satisfy all three.
 
 ### Simulated weather
 
@@ -399,6 +432,15 @@ again in a moment" without matching on message text.
 cd backend && python -m pytest        # 188 tests
 cd frontend && npm run typecheck      # strict TypeScript, no errors
 ```
+
+The UI is additionally exercised by a scripted browser pass over the DevTools
+Protocol — 29 interaction checks (planning, route selection, the checkpoint
+table, scrubbing, playback, layer toggles, theming, error handling, re-planning
+and share URLs) and 31 responsive checks across three viewports. It caught
+three real bugs that no unit test would have: a MapLibre paint expression that
+silently dropped the entire route-line layer, a map-readiness race that left a
+correct sidebar beside an empty map, and a CSS cascade ordering mistake that
+blanked the layer-toggle labels on mobile.
 
 The suite concentrates on the parts where a silent error would be dangerous
 rather than merely annoying:

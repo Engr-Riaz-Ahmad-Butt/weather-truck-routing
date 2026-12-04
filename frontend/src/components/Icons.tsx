@@ -119,3 +119,15 @@ export const FlaskIcon = ({ size = 18, className }: IconProps) => (
     <path d="M7.5 14h9" />
   </svg>
 );
+
+export const MenuIcon = ({ size = 18, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M4 7h16M4 12h16M4 17h16" />
+  </svg>
+);
+
+export const CloseIcon = ({ size = 18, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M6 6l12 12M18 6L6 18" />
+  </svg>
+);

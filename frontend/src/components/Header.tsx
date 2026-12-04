@@ -1,4 +1,4 @@
-import { MoonIcon, SunIcon, TruckIcon } from "./Icons";
+import { CloseIcon, MenuIcon, MoonIcon, SunIcon, TruckIcon } from "./Icons";
 import { timeZoneLabel } from "../lib/format";
 import type { Health, TripPlan } from "../lib/types";
 
@@ -7,11 +7,32 @@ interface Props {
   onToggleTheme: () => void;
   health: Health | null;
   plan: TripPlan | null;
+  /** Slide-over state. Only reachable below the layout breakpoint. */
+  panelOpen: boolean;
+  onTogglePanel: () => void;
 }
 
-export default function Header({ theme, onToggleTheme, health, plan }: Props) {
+export default function Header({
+  theme,
+  onToggleTheme,
+  health,
+  plan,
+  panelOpen,
+  onTogglePanel,
+}: Props) {
   return (
     <header className="header">
+      <button
+        type="button"
+        className="header__menu"
+        onClick={onTogglePanel}
+        aria-expanded={panelOpen}
+        aria-controls="trip-panel"
+        aria-label={panelOpen ? "Close trip panel" : "Open trip panel"}
+      >
+        {panelOpen ? <CloseIcon size={18} /> : <MenuIcon size={18} />}
+      </button>
+
       <div className="header__brand">
         <span className="header__mark">
           <TruckIcon size={17} />

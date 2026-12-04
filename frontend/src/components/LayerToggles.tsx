@@ -10,10 +10,15 @@ interface Props {
   heatmapAvailable: boolean;
 }
 
-const ROWS: { key: keyof LayerState; label: string; hint: string }[] = [
-  { key: "routes", label: "Routes", hint: "All candidate route lines" },
-  { key: "checkpoints", label: "Checkpoints", hint: "Risk at each sampled point" },
-  { key: "heatmap", label: "Weather heatmap", hint: "Corridor risk at the selected hour" },
+const ROWS: { key: keyof LayerState; label: string; short: string; hint: string }[] = [
+  { key: "routes", label: "Routes", short: "Routes", hint: "All candidate route lines" },
+  { key: "checkpoints", label: "Checkpoints", short: "Points", hint: "Risk at each sampled point" },
+  {
+    key: "heatmap",
+    label: "Weather heatmap",
+    short: "Heatmap",
+    hint: "Corridor risk at the selected hour",
+  },
 ];
 
 export default function LayerToggles({ layers, onChange, heatmapAvailable }: Props) {
@@ -31,7 +36,10 @@ export default function LayerToggles({ layers, onChange, heatmapAvailable }: Pro
             title={disabled ? "No heatmap data in this plan" : row.hint}
             style={disabled ? { opacity: 0.45, cursor: "not-allowed" } : undefined}
           >
-            <span>{row.label}</span>
+            <span>
+              <span className="toggle-row__full">{row.label}</span>
+              <span className="toggle-row__short">{row.short}</span>
+            </span>
             <input
               type="checkbox"
               className="sr-only"

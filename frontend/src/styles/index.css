@@ -13,40 +13,55 @@
 
 /* --- Tokens ------------------------------------------------------------- */
 
+/*
+ * Dark theme: neutral graphite, not navy.
+ *
+ * The chrome is deliberately desaturated to near-neutral. Risk colour is the
+ * only information this app carries that must never be misread, so everything
+ * that is *not* risk -- surfaces, borders, text, controls -- stays grey, and
+ * the green-to-magenta ramp becomes the only saturated thing on screen. A
+ * blue-tinted surface competes with the route lines and dulls the ramp.
+ *
+ * Cyan is the one accent, used only for interactive chrome (focus, primary
+ * action, active toggles). It sits outside the risk ramp entirely, so it can
+ * never be mistaken for a warning.
+ */
+
 :root {
   /* Surfaces, darkest to lightest. "sunken" is for insets and wells. */
-  --surface-sunken: #060a12;
-  --surface-base: #0b1220;
-  --surface-raised: #111b2d;
-  --surface-overlay: #16233a;
-  --surface-hover: #1c2b45;
+  --surface-sunken: #08090b;
+  --surface-base: #0e0f12;
+  --surface-raised: #15161a;
+  --surface-overlay: #1c1e23;
+  --surface-hover: #262930;
 
   /* Text, strongest to faintest. */
-  --text-primary: #eef3fb;
-  --text-secondary: #a8b8d0;
-  --text-tertiary: #6c7f9c;
-  --text-inverse: #0b1220;
+  --text-primary: #f1f2f4;
+  --text-secondary: #a6abb5;
+  --text-tertiary: #6e747f;
+  --text-inverse: #0e0f12;
 
-  --border-subtle: rgba(148, 170, 205, 0.12);
-  --border-default: rgba(148, 170, 205, 0.2);
-  --border-strong: rgba(148, 170, 205, 0.34);
+  --border-subtle: rgba(166, 171, 181, 0.12);
+  --border-default: rgba(166, 171, 181, 0.21);
+  --border-strong: rgba(166, 171, 181, 0.36);
 
-  --accent: #38bdf8;
-  --accent-strong: #0ea5e9;
-  --accent-soft: rgba(56, 189, 248, 0.14);
-  --accent-text: #7dd3fc;
+  --accent: #22d3ee;
+  --accent-strong: #0891b2;
+  --accent-soft: rgba(34, 211, 238, 0.13);
+  --accent-text: #67e8f9;
+  --on-accent: #04171c;
 
   --recommend: #34d399;
-  --recommend-soft: rgba(52, 211, 153, 0.14);
+  --recommend-soft: rgba(52, 211, 153, 0.13);
 
   --warn: #fbbf24;
-  --warn-soft: rgba(251, 191, 36, 0.13);
+  --warn-soft: rgba(251, 191, 36, 0.12);
   --danger: #f87171;
-  --danger-soft: rgba(248, 113, 113, 0.13);
+  --danger-soft: rgba(248, 113, 113, 0.12);
   --simulate: #c084fc;
-  --simulate-soft: rgba(192, 132, 252, 0.14);
+  --simulate-soft: rgba(192, 132, 252, 0.13);
 
-  /* Spacing — a 4px rhythm. */
+  /* Spacing -- a 4px rhythm. */
   --s1: 0.25rem;
   --s2: 0.5rem;
   --s3: 0.75rem;
@@ -61,9 +76,9 @@
   --r-xl: 20px;
   --r-pill: 999px;
 
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.45);
-  --shadow-lg: 0 16px 44px rgba(0, 0, 0, 0.55);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 16px 44px rgba(0, 0, 0, 0.65);
 
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
     "Helvetica Neue", Arial, sans-serif;
@@ -75,32 +90,36 @@
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
   --duration: 180ms;
 
+  /* Minimum comfortable touch target. */
+  --touch: 2.75rem;
+
   color-scheme: dark;
 }
 
 :root[data-theme="light"] {
-  --surface-sunken: #e8edf6;
-  --surface-base: #f6f8fc;
+  --surface-sunken: #e9ebef;
+  --surface-base: #f7f8fa;
   --surface-raised: #ffffff;
   --surface-overlay: #ffffff;
-  --surface-hover: #eef2f9;
+  --surface-hover: #eef0f4;
 
-  --text-primary: #0d1627;
-  --text-secondary: #46566f;
-  --text-tertiary: #6b7c96;
+  --text-primary: #111317;
+  --text-secondary: #474d57;
+  --text-tertiary: #6b7280;
   --text-inverse: #ffffff;
 
-  --border-subtle: rgba(13, 22, 39, 0.09);
-  --border-default: rgba(13, 22, 39, 0.15);
-  --border-strong: rgba(13, 22, 39, 0.28);
+  --border-subtle: rgba(17, 19, 23, 0.09);
+  --border-default: rgba(17, 19, 23, 0.15);
+  --border-strong: rgba(17, 19, 23, 0.28);
 
-  --accent: #0284c7;
-  --accent-strong: #0369a1;
-  --accent-soft: rgba(2, 132, 199, 0.1);
-  --accent-text: #0369a1;
+  --accent: #0e7490;
+  --accent-strong: #155e75;
+  --accent-soft: rgba(14, 116, 144, 0.1);
+  --accent-text: #155e75;
+  --on-accent: #ffffff;
 
-  --recommend: #059669;
-  --recommend-soft: rgba(5, 150, 105, 0.1);
+  --recommend: #047857;
+  --recommend-soft: rgba(4, 120, 87, 0.1);
 
   --warn: #b45309;
   --warn-soft: rgba(180, 83, 9, 0.1);
@@ -109,9 +128,9 @@
   --simulate: #7e22ce;
   --simulate-soft: rgba(126, 34, 206, 0.1);
 
-  --shadow-sm: 0 1px 2px rgba(13, 22, 39, 0.08);
-  --shadow-md: 0 4px 16px rgba(13, 22, 39, 0.1);
-  --shadow-lg: 0 16px 44px rgba(13, 22, 39, 0.16);
+  --shadow-sm: 0 1px 2px rgba(17, 19, 23, 0.08);
+  --shadow-md: 0 4px 16px rgba(17, 19, 23, 0.1);
+  --shadow-lg: 0 16px 44px rgba(17, 19, 23, 0.16);
 
   color-scheme: light;
 }
@@ -228,7 +247,7 @@ button { font: inherit; color: inherit; }
   flex-shrink: 0;
   border-radius: var(--r-md);
   background: linear-gradient(145deg, var(--accent) 0%, var(--accent-strong) 100%);
-  color: #04131f;
+  color: var(--on-accent);
 }
 
 .header__title {
@@ -406,7 +425,7 @@ button { font: inherit; color: inherit; }
 
 .segmented__option[aria-pressed="true"] {
   background: var(--accent);
-  color: #04131f;
+  color: var(--on-accent);
 }
 
 .segmented__option:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -436,13 +455,13 @@ button { font: inherit; color: inherit; }
 .btn--primary {
   background: linear-gradient(180deg, var(--accent) 0%, var(--accent-strong) 100%);
   border-color: transparent;
-  color: #04131f;
+  color: var(--on-accent);
   padding: 0.625rem 1rem;
   font-size: 0.875rem;
 }
 
 .btn--primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #5cc9fa 0%, #0ea5e9 100%);
+  background: linear-gradient(180deg, #67e8f9 0%, #0891b2 100%);
   border-color: transparent;
 }
 
@@ -668,7 +687,7 @@ button { font: inherit; color: inherit; }
 
 .maplibregl-ctrl-attrib {
   font-size: 0.625rem !important;
-  background: rgba(6, 10, 18, 0.72) !important;
+  background: rgba(8, 9, 11, 0.74) !important;
   color: var(--text-tertiary) !important;
 }
 
@@ -1062,15 +1081,212 @@ input[type="range"]::-moz-range-thumb {
   border: 0;
 }
 
-/* --- Narrow screens ---------------------------------------------------- */
+/* --- Mobile slide-over panel ------------------------------------------- */
 
-@media (max-width: 52rem) {
-  .app__body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-  .sidebar { border-right: none; border-bottom: 1px solid var(--border-subtle); max-height: 45%; }
-  .map-panel--legend { display: none; }
-  .map-panel--layers { top: var(--s2); right: var(--s2); width: 10rem; padding: var(--s2); }
-  .map-panel--time { left: var(--s2); right: var(--s2); bottom: var(--s2); }
+/* The hamburger only exists below the layout breakpoint; on desktop the
+   sidebar is always visible and the control would be meaningless. */
+.header__menu { display: none; }
+
+/* Defaults for the responsive label swap. These must be declared BEFORE the
+   media queries below: media queries carry no extra specificity, so a plain
+   rule placed after them wins at every width and the narrow-screen labels
+   disappear entirely. */
+.toggle-row__full { display: inline; }
+.toggle-row__short { display: none; }
+
+.scrim {
+  position: fixed;
+  inset: var(--header-height) 0 0 0;
+  z-index: 25;
+  background: rgba(4, 5, 7, 0.55);
+  backdrop-filter: blur(2px);
+  border: 0;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration) var(--ease);
 }
+
+.scrim[data-visible="true"] { opacity: 1; pointer-events: auto; }
+
+/* --- Responsive --------------------------------------------------------- */
+
+/* Laptop: give the map more room by tightening the sidebar rather than
+   dropping any of its content. */
+@media (max-width: 75rem) {
+  :root { --sidebar-width: 21.5rem; }
+  .header__subtitle { display: none; }
+  .map-panel--layers { width: 11.5rem; }
+}
+
+@media (max-width: 64rem) {
+  .header__meta { display: none; }
+}
+
+/*
+ * Below this width a two-pane layout starves both panes, so the map takes the
+ * whole viewport and the trip panel becomes a slide-over. The map is the
+ * reason the app exists; squeezing it into half a phone screen to keep a form
+ * permanently visible would be the wrong trade.
+ */
+@media (max-width: 56rem) {
+  .app__body { grid-template-columns: 1fr; }
+
+  .header__menu {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--touch);
+    height: var(--touch);
+    margin-left: calc(var(--s2) * -1);
+    background: transparent;
+    border: 0;
+    border-radius: var(--r-md);
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  .header__menu:hover { background: var(--surface-hover); color: var(--text-primary); }
+
+  .sidebar {
+    position: absolute;
+    top: var(--header-height);
+    bottom: 0;
+    left: 0;
+    z-index: 30;
+    width: min(23rem, 88vw);
+    border-right: 1px solid var(--border-default);
+    box-shadow: var(--shadow-lg);
+    transform: translateX(-102%);
+    transition: transform var(--duration) var(--ease);
+  }
+
+  .sidebar[data-open="true"] { transform: translateX(0); }
+
+  /* Compact the floating panels so they never cover the route. */
+  .map-panel { padding: var(--s2) var(--s3); border-radius: var(--r-md); }
+  .map-panel--layers { top: var(--s2); right: var(--s2); width: auto; min-width: 8.5rem; }
+  .map-panel--time { left: var(--s2); right: var(--s2); bottom: var(--s2); }
+
+  .map-panel--legend {
+    top: var(--s2);
+    left: var(--s2);
+    max-width: calc(100vw - 11.5rem);
+  }
+  /* Horizontal key on small screens: the colours still have to be decodable,
+     but the threshold numbers are reference material, not glanceable. */
+  .map-panel--legend .section__label { display: none; }
+  .legend__items { flex-direction: row; flex-wrap: wrap; gap: var(--s1) var(--s3); }
+  .legend__thresholds { display: none; }
+
+  .toggle-row__full { display: none; }
+  .toggle-row__short { display: inline; }
+
+  .drawer { max-height: 72%; }
+}
+
+/* Phones. */
+@media (max-width: 36rem) {
+  :root { --header-height: 3.25rem; }
+
+  .header__title { font-size: 0.8125rem; }
+  .sidebar { width: min(21rem, 92vw); }
+  .sidebar__scroll { padding: var(--s3); gap: var(--s3); }
+
+  .time__readout { min-width: 7rem; }
+  .time__clock { font-size: 0.875rem; }
+  /* Keep the truck's distance and risk; drop the prose around it. */
+  .time__truck span:not(.risk-pill) { display: none; }
+  .time__ticks { display: none; }
+
+  .map-panel--legend { max-width: calc(100vw - 9.5rem); }
+  .legend__item { font-size: 0.6875rem; }
+
+  .route-card__stats { gap: var(--s1); }
+  .stat__value { font-size: 0.875rem; }
+
+  /*
+   * Nine columns cannot fit 390px, and dropping columns would throw away the
+   * readings a driver is scanning for. So each row stops being a table row and
+   * becomes a self-labelled card: every value keeps its own caption via
+   * data-label, nothing is lost, and the whole thing fits the width.
+   */
+  .table thead { display: none; }
+  .table,
+  .table tbody,
+  .table tbody tr { display: block; width: 100%; }
+
+  .table tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s1) var(--s3);
+    padding: var(--s3);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .table tbody td {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.3rem;
+    padding: 0;
+    border: 0;
+    white-space: nowrap;
+  }
+
+  .table tbody td::before {
+    content: attr(data-label);
+    font-size: 0.5625rem;
+    font-weight: 650;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-tertiary);
+  }
+
+  /* The row index is positional information a card does not need. */
+  .table tbody td[data-label="#"] { display: none; }
+  .table tbody td[data-label="Risk"]::before { display: none; }
+
+  .table tbody td.reason {
+    display: block;
+    width: 100%;
+    white-space: normal;
+    font-size: 0.6875rem;
+    line-height: 1.4;
+  }
+  .table tbody td.reason::before { display: none; }
+
+  .drawer { max-height: 78%; }
+  .drawer__handle { padding: 0 var(--s3); }
+  .drawer__count { display: none; }
+
+  /* The zoom buttons and scale bar sit bottom-right, which is exactly where
+     the checkpoint drawer lives. Touch gestures already cover zoom, so the
+     controls are redundant here rather than merely cramped. */
+  .maplibregl-ctrl-bottom-right { display: none; }
+}
+
+/* Landscape phones: vertical space is the scarce resource. */
+@media (max-height: 30rem) and (max-width: 56rem) {
+  .drawer { max-height: 85%; }
+  .map-panel--legend { display: none; }
+}
+
+/* Touch devices need larger hit areas than a mouse does. */
+@media (pointer: coarse) {
+  .btn { min-height: var(--touch); }
+  .segmented__option { min-height: 2.25rem; }
+  .input, .select { min-height: var(--touch); font-size: 1rem; }
+  .toggle-row { padding: var(--s2) 0; }
+  .drawer__handle { height: 3rem; }
+}
+
+/* Roomier table cells for touch, but only where the table is still a table;
+   below 36rem the rows are cards and supply their own padding. */
+@media (pointer: coarse) and (min-width: 36.0625rem) {
+  .table tbody td { padding: var(--s3); }
+}
+
 
 /* --- Map markers --------------------------------------------------------
    Origin, destination and the truck are DOM markers rather than symbol
@@ -1103,11 +1319,11 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 50%;
   font-size: 0.625rem;
   font-weight: 700;
-  color: #04131f;
+  color: var(--on-accent);
 }
 
-.marker--origin .marker__badge { background: var(--accent); }
-.marker--destination .marker__badge { background: var(--recommend); }
+.marker--origin .marker__badge { background: var(--accent); color: var(--on-accent); }
+.marker--destination .marker__badge { background: var(--recommend); color: var(--on-accent); }
 .marker__name { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; }
 
 /* The truck marker pulses so the eye finds it immediately when the time
@@ -1137,7 +1353,7 @@ input[type="range"]::-moz-range-thumb {
   height: 1.5rem;
   border-radius: 50%;
   background: var(--truck-color, var(--accent));
-  color: #04131f;
+  color: #06080a;
   box-shadow: var(--shadow-md);
 }
 
