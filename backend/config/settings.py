@@ -155,7 +155,7 @@ CACHES = {
 
 #: Weather forecasts update hourly upstream; 15 minutes keeps the slider snappy
 #: without serving stale conditions.
-WEATHER_CACHE_SECONDS = int(os.environ.get("WEATHER_CACHE_SECONDS", "900"))
+WEATHER_CACHE_SECONDS = int(os.environ.get("WEATHER_CACHE_SECONDS", "1800"))
 #: Road geometry effectively never changes within a session.
 ROUTE_CACHE_SECONDS = int(os.environ.get("ROUTE_CACHE_SECONDS", "3600"))
 GEOCODE_CACHE_SECONDS = int(os.environ.get("GEOCODE_CACHE_SECONDS", "86400"))
@@ -191,8 +191,10 @@ FORECAST_HORIZON_HOURS = 48
 #: Hard ceiling on checkpoints per route, so a coast-to-coast trip at 10-mile
 #: spacing cannot melt the weather API or the browser.
 MAX_CHECKPOINTS_PER_ROUTE = int(os.environ.get("MAX_CHECKPOINTS_PER_ROUTE", "150"))
-#: Open-Meteo accepts many coordinates per call; batch below its practical cap.
-WEATHER_BATCH_SIZE = int(os.environ.get("WEATHER_BATCH_SIZE", "100"))
+#: Coordinates per forecast request. Open-Meteo charges by locations x
+#: variables x days rather than by request count, so a larger batch costs the
+#: same quota as several small ones while removing round trips.
+WEATHER_BATCH_SIZE = int(os.environ.get("WEATHER_BATCH_SIZE", "200"))
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 USE_TZ = True

@@ -171,12 +171,17 @@ def apply_scenario(
     updated: dict[tuple[float, float], HourlyForecast] = {}
     for key in grid.coords():
         forecast = grid.for_coord(key)
-        wind = list(forecast.wind_mph)
-        gust = list(forecast.gust_mph)
-        rain = list(forecast.rain_in)
-        snow = list(forecast.snow_in)
-        temperature = list(forecast.temperature_f)
-        codes = list(forecast.weather_code)
+        # Every series is sized to the time axis before anything is written
+        # into it. A provider can omit a variable, and this app can stop
+        # requesting one -- either leaves a short list that reads fine through
+        # the defensive getters but raises IndexError on assignment.
+        hours = len(forecast.times)
+        wind = _sized(forecast.wind_mph, hours)
+        gust = _sized(forecast.gust_mph, hours)
+        rain = _sized(forecast.rain_in, hours)
+        snow = _sized(forecast.snow_in, hours)
+        temperature = _sized(forecast.temperature_f, hours)
+        codes = _sized(forecast.weather_code, hours)
 
         for index, valid_at in enumerate(forecast.times):
             hours_from_reference = (valid_at - reference).total_seconds() / 3600.0
@@ -222,6 +227,14 @@ def _weather_code(scenario: Scenario, factor: float) -> int:
     if scenario.peak_rain_in_per_hr >= 0.2:
         return 65 if factor > 0.5 else 63       # heavy / moderate rain
     return 0
+
+
+def _sized(series: list, length: int) -> list:
+    """A copy of `series` exactly `length` long, padded with zeroes."""
+    values = [0.0 if v is None else v for v in (series or [])]
+    if len(values) >= length:
+        return values[:length]
+    return values + [0.0] * (length - len(values))
 
 
 def _safe(series: list, index: int, *, default: float = 0.0) -> float:

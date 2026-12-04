@@ -1,17 +1,19 @@
 import RiskBar from "./RiskBar";
 import { AlertIcon, CheckIcon } from "./Icons";
-import { formatDuration, formatMiles } from "../lib/format";
+import { formatDayClock, formatDuration, formatMiles } from "../lib/format";
 import { riskStyle } from "../lib/risk";
-import { routeColor } from "../lib/routes";
+import { arrivalIso, routeColor } from "../lib/routes";
 import type { Route } from "../lib/types";
 
 interface Props {
   route: Route;
+  /** Departure, so the card can show when this route actually gets there. */
+  departureIso: string;
   selected: boolean;
   onSelect: () => void;
 }
 
-export default function RouteCard({ route, selected, onSelect }: Props) {
+export default function RouteCard({ route, departureIso, selected, onSelect }: Props) {
   const worst = riskStyle(route.risk.worst_level);
   const blocked = !route.risk.is_drivable;
 
@@ -54,6 +56,14 @@ export default function RouteCard({ route, selected, onSelect }: Props) {
         <div>
           <div className="stat__value tnum">{formatDuration(route.duration_seconds)}</div>
           <div className="stat__label">Drive time</div>
+        </div>
+        <div>
+          {/* Drive time answers "how long"; arrival answers "can I make the
+              delivery window", which is the question a dispatcher asks. */}
+          <div className="stat__value tnum">
+            {formatDayClock(arrivalIso(route, departureIso))}
+          </div>
+          <div className="stat__label">Arrives</div>
         </div>
         <div>
           <div className="stat__value" style={{ color: worst.color }}>

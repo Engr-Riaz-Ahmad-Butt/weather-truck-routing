@@ -393,6 +393,7 @@ export default function App() {
                     <RouteCard
                       key={route.index}
                       route={route}
+                      departureIso={plan.departure}
                       selected={route.index === selectedRouteIndex}
                       onSelect={() => {
                         setSelectedRouteIndex(route.index);

@@ -45,10 +45,16 @@ def get_session() -> requests.Session:
                 connect=2,
                 read=2,
                 backoff_factor=0.6,
-                status_forcelist=(429, 500, 502, 503, 504),
+                # 429 is deliberately NOT retried here. A free weather tier
+                # answers a quota breach with Retry-After measured in minutes,
+                # and urllib3 honours it by sleeping inside the request -- which
+                # blocked a real plan for 134 seconds before failing anyway.
+                # A user-facing request must fail fast and say when to retry,
+                # not hold a worker thread hostage.
+                status_forcelist=(500, 502, 503, 504),
                 allowed_methods=frozenset({"GET", "POST"}),
                 raise_on_status=False,
-                respect_retry_after_header=True,
+                respect_retry_after_header=False,
             )
             adapter = HTTPAdapter(max_retries=retry, pool_connections=10, pool_maxsize=20)
             session.mount("https://", adapter)
@@ -80,6 +86,17 @@ class RateLimiter:
             if remaining > 0:
                 time.sleep(remaining)
             self._last_call = time.monotonic()
+
+
+def _retry_after_seconds(header: str | None) -> int | None:
+    """Parse a Retry-After header expressed in seconds."""
+    if not header:
+        return None
+    try:
+        value = int(float(header.strip()))
+    except (TypeError, ValueError):
+        return None  # HTTP-date form; not worth parsing for a hint
+    return value if value > 0 else None
 
 
 def cache_key(namespace: str, payload: Any) -> str:
@@ -133,9 +150,23 @@ def request_json(
     logger.debug("%s %s -> %s in %.0fms", method.upper(), url, response.status_code, elapsed_ms)
 
     if response.status_code == 429:
+        # Free weather and routing tiers answer a quota breach with a concrete
+        # Retry-After. Passing the number through lets the UI say "try again in
+        # 6 minutes" instead of "please wait a moment", which is the difference
+        # between a user waiting and a user assuming the app is broken.
+        retry_after = _retry_after_seconds(response.headers.get("Retry-After"))
+        wait = (
+            f" Try again in about {max(1, round(retry_after / 60))} minute(s)."
+            if retry_after
+            else " Please wait a moment and retry."
+        )
         raise UpstreamUnavailable(
-            f"The {service} is rate limiting this app. Please wait a moment and retry.",
-            detail={"service": service, "reason": "rate_limited"},
+            f"The {service} has hit its request limit.{wait}",
+            detail={
+                "service": service,
+                "reason": "rate_limited",
+                "retry_after_seconds": retry_after,
+            },
         )
     if response.status_code >= 500:
         raise UpstreamUnavailable(

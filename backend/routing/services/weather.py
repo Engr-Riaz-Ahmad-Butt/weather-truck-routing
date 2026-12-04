@@ -33,21 +33,29 @@ from routing.services.http_client import cache_key, request_json
 
 logger = logging.getLogger(__name__)
 
+#: Open-Meteo's quota is weighted by locations x variables x days, not by
+#: request count, so every variable asked for is paid for at every checkpoint.
+#: This list is therefore exactly what the app uses and nothing more.
+#:
+#: `precipitation` is deliberately absent: it bundles the liquid-water
+#: equivalent of melted snow, so scoring it would double-count a snowstorm
+#: against both the rain and the snow thresholds. `weather_code` was dropped
+#: because nothing renders an icon from it.
 HOURLY_VARIABLES = (
-    "wind_speed_10m",
-    "wind_gusts_10m",
-    "rain",
-    "snowfall",
-    "precipitation",
-    "temperature_2m",
-    "weather_code",
+    "wind_speed_10m",   # the wind thresholds
+    "wind_gusts_10m",   # gusts decide a high-sided trailer long before the mean does
+    "rain",             # the rain thresholds
+    "snowfall",         # the snow thresholds
+    "temperature_2m",   # distinguishes rain from freezing rain for the driver
 )
 
-#: Open-Meteo's models have ~11 km resolution, so coordinates closer together
-#: than ~1 km return identical data. Deduplicating at 2 decimal places costs
-#: nothing physically and collapses the shared leading miles of overlapping
-#: route options into a single lookup.
-DEDUPE_PRECISION = 2
+#: Forecast points are snapped to this grid before fetching, in degrees.
+#: Open-Meteo's models run at roughly 11 km, so at ~5.5 km this throws away no
+#: real information while collapsing the overlapping miles that three route
+#: options share -- and the heatmap corridor that sits on top of them -- into
+#: single lookups. That matters directly: the quota is charged per location,
+#: so halving the point count halves the cost of a plan.
+DEDUPE_GRID_DEGREES = 0.05
 
 #: Open-Meteo serves at most 16 days of forecast.
 MAX_FORECAST_DAYS = 16
@@ -179,7 +187,12 @@ class ForecastGrid:
 
 
 def _dedupe_key(coord: Coord) -> tuple[float, float]:
-    return (round(float(coord[0]), DEDUPE_PRECISION), round(float(coord[1]), DEDUPE_PRECISION))
+    """Snap a coordinate to the shared forecast grid."""
+    grid = DEDUPE_GRID_DEGREES
+    return (
+        round(round(float(coord[0]) / grid) * grid, 4),
+        round(round(float(coord[1]) / grid) * grid, 4),
+    )
 
 
 def forecast_days_needed(start: datetime, end: datetime) -> int:
@@ -276,6 +289,8 @@ def _fetch_batch(batch: list[tuple[float, float]], *, days: int) -> dict:
             "rain_in": hourly.get("rain") or [],
             "snow_in": hourly.get("snowfall") or [],
             "temperature_f": hourly.get("temperature_2m") or [],
+            # No longer requested; kept on the model so cached payloads written
+            # by an older build still deserialise.
             "weather_code": hourly.get("weather_code") or [],
         }
         serialisable[requested_key] = record
@@ -285,16 +300,34 @@ def _fetch_batch(batch: list[tuple[float, float]], *, days: int) -> dict:
     return forecasts
 
 
+def _align(series, length: int) -> list[float]:
+    """Pad or trim a series to the length of the time axis.
+
+    Guarantees that `len(series) == len(times)` for every variable, so any
+    index valid for `times` is valid for all of them. Without this, a variable
+    the provider omits -- or one this app stopped requesting -- leaves a short
+    or empty list that reads fine through the defensive getters but raises
+    IndexError the moment anything assigns to it. That is exactly how dropping
+    `weather_code` from the request broke the scenario overlay.
+    """
+    values = [0.0 if v is None else v for v in (series or [])]
+    if len(values) >= length:
+        return list(values[:length])
+    return list(values) + [0.0] * (length - len(values))
+
+
 def _forecast_from_cache(key: tuple[float, float], record: dict) -> HourlyForecast:
+    times = [_parse_hour(t) for t in record["times"]]
+    n = len(times)
     return HourlyForecast(
         coord=(key[0], key[1]),
-        times=[_parse_hour(t) for t in record["times"]],
-        wind_mph=list(record["wind_mph"]),
-        gust_mph=list(record["gust_mph"]),
-        rain_in=list(record["rain_in"]),
-        snow_in=list(record["snow_in"]),
-        temperature_f=list(record["temperature_f"]),
-        weather_code=list(record["weather_code"]),
+        times=times,
+        wind_mph=_align(record.get("wind_mph"), n),
+        gust_mph=_align(record.get("gust_mph"), n),
+        rain_in=_align(record.get("rain_in"), n),
+        snow_in=_align(record.get("snow_in"), n),
+        temperature_f=_align(record.get("temperature_f"), n),
+        weather_code=_align(record.get("weather_code"), n),
     )
 
 

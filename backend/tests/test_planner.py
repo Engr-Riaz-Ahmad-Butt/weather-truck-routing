@@ -225,3 +225,25 @@ def test_route_tags_describe_the_option_set(stub_providers):
     all_tags = [tag for route in plan.routes for tag in route.tags]
     assert "Fastest" in all_tags
     assert "Alternate corridor" in all_tags  # the synthetic third candidate
+
+
+def test_scenario_survives_variables_the_provider_did_not_return(stub_providers, monkeypatch):
+    """Regression: the scenario overlay writes into every hourly series.
+
+    When `weather_code` stopped being requested its list became empty, and the
+    overlay raised IndexError on the first assignment -- a 500 on a real plan
+    that no mocked test caught, because the fake populated every field.
+    """
+    class SparseWeather(FakeWeather):
+        def __call__(self, coords, *, start, end):
+            grid = super().__call__(coords, start=start, end=end)
+            for key in grid.coords():
+                forecast = grid.for_coord(key)
+                forecast.weather_code.clear()
+                del forecast.gust_mph[2:]
+            return grid
+
+    monkeypatch.setattr(planner_module, "fetch_forecasts", SparseWeather())
+    plan = _plan(simulate="winter_storm")
+    assert plan.scenario is not None
+    assert plan.routes[0].checkpoints

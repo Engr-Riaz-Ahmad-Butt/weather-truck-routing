@@ -44,9 +44,12 @@ logger = logging.getLogger(__name__)
 #: How far ahead a departure may be scheduled, bounded by the forecast horizon.
 MAX_DEPARTURE_DAYS_AHEAD = 14
 #: Corridor sampling for the heatmap.
-HEATMAP_ALONG_SPACING_MILES = 40.0
+HEATMAP_ALONG_SPACING_MILES = 50.0
 HEATMAP_HALF_WIDTH_MILES = 35.0
-HEATMAP_MAX_POINTS = 220
+#: The corridor grid is charged against the same per-location forecast quota as
+#: the checkpoints, and it is the cheaper of the two to thin: the heatmap is
+#: smoothed context, while every checkpoint is a scored decision point.
+HEATMAP_MAX_POINTS = 160
 #: Grid resolution for merging corridor points across route options, in
 #: degrees (~11 km, matching the forecast models' own resolution).
 HEATMAP_MERGE_PRECISION = 1

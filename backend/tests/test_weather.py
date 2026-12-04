@@ -179,10 +179,35 @@ def test_units_requested_match_the_risk_rule_units(monkeypatch):
     assert captured["wind_speed_unit"] == "mph"
     assert captured["precipitation_unit"] == "inch"
     assert captured["timezone"] == "UTC"
+
+    requested = captured["hourly"].split(",")
     # rain and snowfall separately, never the combined precipitation field,
     # which would double-count melted snow against the rain thresholds.
-    assert "rain" in captured["hourly"]
-    assert "snowfall" in captured["hourly"]
+    assert "rain" in requested
+    assert "snowfall" in requested
+    assert "precipitation" not in requested
+
+
+def test_only_variables_the_app_uses_are_requested(monkeypatch):
+    """The provider charges by locations x variables x days, so an unused
+    variable is paid for at every checkpoint of every route. This guards
+    against one creeping back in."""
+    captured: dict = {}
+
+    def fake_request(method, url, *, params=None, **kwargs):
+        captured.update(params)
+        return _fake_payload(1)
+
+    monkeypatch.setattr(weather_module, "request_json", fake_request)
+    fetch_forecasts([(-87.63, 41.88)], start=DAY_START, end=DAY_START + timedelta(hours=5))
+
+    assert set(captured["hourly"].split(",")) == {
+        "wind_speed_10m",
+        "wind_gusts_10m",
+        "rain",
+        "snowfall",
+        "temperature_2m",
+    }
 
 
 def test_mismatched_response_length_is_rejected(monkeypatch):
@@ -222,3 +247,39 @@ def test_forecasts_are_cached_across_calls(monkeypatch):
     fetch_forecasts(coords, start=window[0], end=window[1])
     fetch_forecasts(coords, start=window[0], end=window[1])
     assert calls["n"] == 1
+
+
+def test_series_are_aligned_to_the_time_axis(monkeypatch):
+    """Every variable must end up the same length as `times`.
+
+    A provider can omit a variable, and this app can stop requesting one. Both
+    leave a short or empty list that reads fine through the defensive getters
+    but raises IndexError the moment anything assigns into it -- which is how
+    dropping `weather_code` from the request broke the scenario overlay.
+    """
+    hours = 12
+    times = [(DAY_START + timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M") for h in range(hours)]
+
+    def fake_request(method, url, *, params=None, **kwargs):
+        return [{
+            "hourly": {
+                "time": times,
+                "wind_speed_10m": [10.0] * hours,
+                # Deliberately short, missing and null-filled.
+                "wind_gusts_10m": [15.0, 16.0],
+                "rain": [],
+                "snowfall": [None] * hours,
+                "temperature_2m": [40.0] * hours,
+            }
+        }]
+
+    monkeypatch.setattr(weather_module, "request_json", fake_request)
+    grid = fetch_forecasts([(-87.63, 41.88)], start=DAY_START, end=DAY_START + timedelta(hours=10))
+    forecast = grid.for_coord((-87.63, 41.88))
+
+    for name in ("wind_mph", "gust_mph", "rain_in", "snow_in", "temperature_f", "weather_code"):
+        assert len(getattr(forecast, name)) == hours, name
+
+    # And every index is writable, which is what the scenario overlay needs.
+    for index in range(hours):
+        forecast.weather_code[index] = 75
