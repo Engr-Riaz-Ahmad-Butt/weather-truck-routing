@@ -8,7 +8,7 @@ recommendation costs and what it avoids.
 
 ![Three scored routes with a simulated winter storm](docs/screenshots/01-overview-dark.png)
 
-- **Live app:** _add the deployed URL here_
+- **Live app:** https://weather-truck-routing-485e.onrender.com (free tier: the first request after idle can take ~50 s to wake)
 - **Walkthrough:** _add the Loom link here_
 - **Stack:** Django 5 + DRF, React 18 + TypeScript + MapLibre GL, no API keys required
 
